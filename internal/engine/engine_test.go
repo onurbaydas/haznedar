@@ -1,0 +1,357 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/onurbaydas/haznedar/internal/platform"
+	"github.com/onurbaydas/haznedar/internal/sysrun"
+)
+
+type fakePkgs struct {
+	set   map[string]bool
+	deps  map[string][]string
+	block map[string]bool // CanRemove refuses these
+}
+
+func (f *fakePkgs) Name() string { return "fake" }
+func (f *fakePkgs) InstalledSet(context.Context) (map[string]bool, error) {
+	c := map[string]bool{}
+	for k, v := range f.set {
+		c[k] = v
+	}
+	return c, nil
+}
+func (f *fakePkgs) Install(_ context.Context, names []string) error {
+	for _, n := range names {
+		f.set[n] = true
+		for _, d := range f.deps[n] {
+			f.set[d] = true
+		}
+	}
+	return nil
+}
+func (f *fakePkgs) CanRemove(_ context.Context, names []string) error {
+	for _, n := range names {
+		if f.block[n] {
+			return errors.New("needed by user-app")
+		}
+	}
+	return nil
+}
+func (f *fakePkgs) Remove(_ context.Context, names []string) error {
+	for _, n := range names {
+		delete(f.set, n)
+	}
+	return nil
+}
+
+type fakeSvcs struct{ st map[string]platform.ServiceState }
+
+func (f *fakeSvcs) Name() string { return "fake" }
+func (f *fakeSvcs) State(_ context.Context, n string) (platform.ServiceState, error) {
+	return f.st[n], nil
+}
+func (f *fakeSvcs) Enable(_ context.Context, n string, start bool) error {
+	s := f.st[n]
+	s.Enabled, s.Active = true, s.Active || start
+	f.st[n] = s
+	return nil
+}
+func (f *fakeSvcs) Disable(_ context.Context, n string, stop bool) error {
+	s := f.st[n]
+	s.Enabled = false
+	if stop {
+		s.Active = false
+	}
+	f.st[n] = s
+	return nil
+}
+func (f *fakeSvcs) Restart(context.Context, string) error { return nil }
+func (f *fakeSvcs) Reload(context.Context, string) error  { return nil }
+func (f *fakeSvcs) Stop(_ context.Context, n string) error {
+	s := f.st[n]
+	s.Active = false
+	f.st[n] = s
+	return nil
+}
+func (f *fakeSvcs) Start(_ context.Context, n string) error {
+	s := f.st[n]
+	s.Active = true
+	f.st[n] = s
+	return nil
+}
+func (f *fakeSvcs) DaemonReload(context.Context) error { return nil }
+
+type fakeFW struct{ open map[platform.Port]bool }
+
+func (f *fakeFW) Name() string { return "fakefw" }
+func (f *fakeFW) IsOpen(_ context.Context, p platform.Port) (bool, error) { return f.open[p], nil }
+func (f *fakeFW) Open(_ context.Context, p platform.Port) error            { f.open[p] = true; return nil }
+func (f *fakeFW) Close(_ context.Context, p platform.Port) error           { delete(f.open, p); return nil }
+
+type world struct {
+	e    *Engine
+	root string
+	pkgs *fakePkgs
+	svcs *fakeSvcs
+	fw   *fakeFW
+	run  *sysrun.Fake
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	root := t.TempDir()
+	w := &world{
+		root: root,
+		pkgs: &fakePkgs{set: map[string]bool{"bash": true}, deps: map[string][]string{"samba": {"samba-libs", "tdb-tools"}}, block: map[string]bool{}},
+		svcs: &fakeSvcs{st: map[string]platform.ServiceState{}},
+		fw:   &fakeFW{open: map[platform.Port]bool{}},
+		run:  sysrun.NewFake(),
+	}
+	h := &platform.Host{OS: platform.OSRelease{ID: "debian", Family: platform.Debian, Pretty: "Debian"}, Runner: w.run, Pkgs: w.pkgs, Services: w.svcs, FW: w.fw}
+	e, err := New(h, filepath.Join(root, "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Root = filepath.Join(root, "fs")
+	w.e = e
+	w.write(t, "/etc/samba/smb.conf", "[global]\n   workgroup = WORKGROUP\n")
+	return w
+}
+
+func (w *world) write(t *testing.T, p, s string) {
+	t.Helper()
+	full := filepath.Join(w.root, "fs", p)
+	os.MkdirAll(filepath.Dir(full), 0o755)
+	if err := os.WriteFile(full, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *world) read(p string) (string, bool) {
+	b, err := os.ReadFile(filepath.Join(w.root, "fs", p))
+	return string(b), err == nil
+}
+
+// snapshot captures every file under the fake root plus package/service/firewall state.
+func (w *world) snapshot() string {
+	var out []string
+	filepath.Walk(filepath.Join(w.root, "fs"), func(p string, info os.FileInfo, err error) error {
+		if err == nil {
+			rel, _ := filepath.Rel(w.root, p)
+			if info.IsDir() {
+				out = append(out, "d "+rel)
+			} else {
+				b, _ := os.ReadFile(p)
+				out = append(out, "f "+rel+" "+string(b))
+			}
+		}
+		return nil
+	})
+	for k := range w.pkgs.set {
+		out = append(out, "pkg "+k)
+	}
+	for k, v := range w.svcs.st {
+		if v.Enabled || v.Active {
+			out = append(out, "svc "+k)
+		}
+	}
+	for k := range w.fw.open {
+		out = append(out, "port "+string(k))
+	}
+	sort.Strings(out)
+	return strings.Join(out, "\n")
+}
+
+func sharePlan(name string, fail bool) Plan {
+	steps := []Step{
+		{Title: "packages", Do: func(ctx context.Context, tx *Tx) error { return tx.NeedPackages(ctx, platform.PkgSamba) }},
+		{Title: "include", Do: func(ctx context.Context, tx *Tx) error {
+			return tx.EnsureLine("/etc/samba/smb.conf", "include = /etc/samba/haznedar.conf", "[global]")
+		}},
+		{Title: "folder", Do: func(ctx context.Context, tx *Tx) error { return tx.Mkdir("/srv/haznedar/"+name, 0o770) }},
+		{Title: "config", Do: func(ctx context.Context, tx *Tx) error {
+			return tx.WriteFile("/etc/samba/haznedar.d/"+name+".conf", []byte("["+name+"]\n"), FileOpts{Reload: []string{"smbd"}})
+		}},
+		{Title: "service", Do: func(ctx context.Context, tx *Tx) error { return tx.NeedService(ctx, "smbd") }},
+		{Title: "firewall", Do: func(ctx context.Context, tx *Tx) error { return tx.NeedPorts(ctx, "445/tcp") }},
+	}
+	if fail {
+		steps = append(steps, Step{Title: "verify", Do: func(context.Context, *Tx) error { return errors.New("testparm said no") }})
+	}
+	return Plan{Title: "share " + name, Owner: "share:" + name, Steps: steps}
+}
+
+func TestFailedPlanLeavesNoTrace(t *testing.T) {
+	w := newWorld(t)
+	w.svcs.st["smbd"] = platform.ServiceState{Exists: true}
+	before := w.snapshot()
+	var events []Event
+	res := w.e.Apply(context.Background(), sharePlan("media", true), func(e Event) { events = append(events, e) })
+	if res.OK || res.FailedStep != "verify" {
+		t.Fatalf("result %+v", res)
+	}
+	if len(res.RollbackErrors) != 0 {
+		t.Fatalf("rollback errors %v", res.RollbackErrors)
+	}
+	if after := w.snapshot(); after != before {
+		t.Fatalf("system changed after a failed plan:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+	if n := len(w.e.Ledger.Records(nil)); n != 0 {
+		t.Fatalf("%d records left", n)
+	}
+	if events[len(events)-1].Status != PlanFailed {
+		t.Fatalf("last event %+v", events[len(events)-1])
+	}
+}
+
+func TestSharedResourcesAreReferenceCounted(t *testing.T) {
+	w := newWorld(t)
+	w.svcs.st["smbd"] = platform.ServiceState{Exists: true}
+	before := w.snapshot()
+	ctx := context.Background()
+	for _, n := range []string{"media", "docs"} {
+		if res := w.e.Apply(ctx, sharePlan(n, false), nil); !res.OK {
+			t.Fatalf("%s: %+v", n, res)
+		}
+	}
+	if !w.pkgs.set["samba"] || !w.pkgs.set["tdb-tools"] || !w.svcs.st["smbd"].Active || !w.fw.open["445/tcp"] {
+		t.Fatal("share plan did not install, start and open")
+	}
+	conf, _ := w.read("/etc/samba/smb.conf")
+	if strings.Count(conf, "include = /etc/samba/haznedar.conf") != 1 || !strings.HasPrefix(conf, "[global]\ninclude") {
+		t.Fatalf("smb.conf: %q", conf)
+	}
+	if errs := w.e.RemoveOwner(ctx, "share:media"); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if !w.pkgs.set["samba"] || !w.svcs.st["smbd"].Active || !w.fw.open["445/tcp"] {
+		t.Fatal("removing one share took away what the other still needs")
+	}
+	if _, ok := w.read("/etc/samba/haznedar.d/media.conf"); ok {
+		t.Fatal("media.conf left behind")
+	}
+	if errs := w.e.RemoveOwner(ctx, "share:docs"); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if after := w.snapshot(); after != before {
+		t.Fatalf("not clean after removing both shares:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
+func TestUninstallKeepsUserDataAndAdminChanges(t *testing.T) {
+	w := newWorld(t)
+	w.svcs.st["smbd"] = platform.ServiceState{Exists: true}
+	w.pkgs.set["samba"] = true // the admin had Samba before Haznedar
+	ctx := context.Background()
+	if res := w.e.Apply(ctx, sharePlan("media", false), nil); !res.OK {
+		t.Fatal(res)
+	}
+	w.write(t, "/srv/haznedar/media/holiday.jpg", "precious")
+	w.write(t, "/etc/samba/haznedar.d/media.conf", "[media]\n# tuned by the admin\n")
+	pool := Plan{Title: "pool", Owner: "pool:tank", Steps: []Step{{Title: "create", Do: func(ctx context.Context, tx *Tx) error {
+		return tx.Exec(ctx, "create pool tank", []string{"zpool", "create", "tank", "sdb"}, []string{"zpool", "destroy", "tank"}, true)
+	}}}}
+	if res := w.e.Apply(ctx, pool, nil); !res.OK {
+		t.Fatal(res)
+	}
+	errs := w.e.Uninstall(ctx)
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if w.run.Called("zpool destroy tank") {
+		t.Fatal("uninstall destroyed a pool")
+	}
+	if !w.pkgs.set["samba"] {
+		t.Fatal("uninstall removed a package the admin had installed")
+	}
+	if s, _ := w.read("/srv/haznedar/media/holiday.jpg"); s != "precious" {
+		t.Fatal("user file touched")
+	}
+	if s, ok := w.read("/etc/samba/haznedar.d/media.conf.haznedar-save"); !ok || !strings.Contains(s, "tuned") {
+		t.Fatal("admin's edit of a Haznedar file was not saved")
+	}
+	if conf, _ := w.read("/etc/samba/smb.conf"); strings.Contains(conf, "haznedar") {
+		t.Fatalf("include line left: %q", conf)
+	}
+	if w.fw.open["445/tcp"] || w.svcs.st["smbd"].Enabled {
+		t.Fatal("port or service left")
+	}
+}
+
+func TestPackageNeededByUserLaterIsKept(t *testing.T) {
+	w := newWorld(t)
+	w.svcs.st["smbd"] = platform.ServiceState{Exists: true}
+	ctx := context.Background()
+	w.e.Apply(ctx, sharePlan("media", false), nil)
+	w.pkgs.block["samba"] = true
+	if errs := w.e.Uninstall(ctx); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if !w.pkgs.set["samba"] {
+		t.Fatal("package removed although something depends on it")
+	}
+	if n := len(w.e.Ledger.Records(nil)); n != 0 {
+		t.Fatalf("%d records left after uninstall", n)
+	}
+}
+
+func TestRecoverRollsBackInterruptedTransaction(t *testing.T) {
+	w := newWorld(t)
+	before := w.snapshot()
+	// Simulate a crash: a transaction starts, changes a file, and never ends.
+	id, _ := w.e.Ledger.beginTx("crashy", "share:x")
+	tx := &Tx{e: w.e, id: id, owner: "share:x"}
+	if err := tx.WriteFile("/etc/samba/smb.conf", []byte("broken"), FileOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Mkdir("/srv/x/y", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A new engine (the daemon restarting) loads the ledger and recovers.
+	e2, err := New(w.e.Host, filepath.Join(w.root, "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e2.Root = w.e.Root
+	if errs := e2.Recover(context.Background()); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if after := w.snapshot(); after != before {
+		t.Fatalf("crash not rolled back:\n%s\n---\n%s", before, after)
+	}
+}
+
+func TestPanicInStepIsRolledBack(t *testing.T) {
+	w := newWorld(t)
+	before := w.snapshot()
+	p := Plan{Title: "p", Owner: "o", Steps: []Step{
+		{Title: "a", Do: func(ctx context.Context, tx *Tx) error { return tx.WriteFile("/etc/x.conf", []byte("x"), FileOpts{}) }},
+		{Title: "b", Do: func(context.Context, *Tx) error { var m map[string]int; m["boom"]++; return nil }},
+	}}
+	res := w.e.Apply(context.Background(), p, nil)
+	if res.OK || !strings.Contains(res.Error, "internal error") {
+		t.Fatalf("%+v", res)
+	}
+	if w.snapshot() != before {
+		t.Fatal("panic left changes")
+	}
+}
+
+func TestDamagedLedgerIsNotReplaced(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "ledger.json"), []byte("{not json"), 0o600)
+	if _, err := OpenLedger(dir); err == nil {
+		t.Fatal("damaged ledger accepted")
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "ledger.json"))
+	if string(b) != "{not json" {
+		t.Fatal("damaged ledger overwritten")
+	}
+}

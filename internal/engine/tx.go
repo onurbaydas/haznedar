@@ -1,0 +1,499 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/onurbaydas/haznedar/internal/atomicfile"
+	"github.com/onurbaydas/haznedar/internal/platform"
+	"github.com/onurbaydas/haznedar/internal/sysrun"
+)
+
+// Tx is a running transaction. Steps change the host only through its methods, so every
+// change is recorded before it is made.
+type Tx struct {
+	e          *Engine
+	id         string
+	owner      string
+	notes      []string
+	aptUpdated bool
+}
+
+// Owner is the object this transaction's changes belong to.
+func (t *Tx) Owner() string { return t.owner }
+
+// Host is the system being changed.
+func (t *Tx) Host() *platform.Host { return t.e.Host }
+
+// Path maps an absolute host path into the engine's root (identity outside tests).
+func (t *Tx) Path(p string) string { return t.e.path(p) }
+
+func (e *Engine) path(p string) string {
+	if e.Root == "" {
+		return p
+	}
+	return filepath.Join(e.Root, p)
+}
+
+// Note adds a sentence the user should read after the plan finishes.
+func (t *Tx) Note(format string, a ...any) { t.notes = append(t.notes, fmt.Sprintf(format, a...)) }
+
+func (t *Tx) record(r Record) (Record, error) {
+	r.Tx = t.id
+	if r.Owner == "" {
+		r.Owner = t.owner
+	}
+	return t.e.Ledger.add(r)
+}
+
+func (t *Tx) done(r Record) error {
+	r.Pending = false
+	return t.e.Ledger.update(r)
+}
+
+// Run runs a command that changes nothing that needs undoing (a query, a verification, a
+// reload). Its output is returned.
+func (t *Tx) Run(ctx context.Context, argv ...string) (string, error) {
+	return sysrun.Run(ctx, t.e.Host.Runner, argv...)
+}
+
+// RunCmd is Run with stdin (passwords are passed this way, never on the command line).
+func (t *Tx) RunCmd(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+	return t.e.Host.Runner.Run(ctx, c)
+}
+
+func sum(b []byte) string {
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
+
+type fileData struct {
+	Path    string   `json:"path"`
+	Existed bool     `json:"existed"`
+	Backup  string   `json:"backup,omitempty"` // file in the ledger's backups/ with the old content
+	Mode    uint32   `json:"mode,omitempty"`
+	Hash    string   `json:"hash"`             // sha256 of what Haznedar wrote
+	Reload  []string `json:"reload,omitempty"` // services to reload after undoing
+	Owner   [2]int   `json:"owner,omitempty"`  // previous uid, gid
+}
+
+// FileOpts tune WriteFile.
+type FileOpts struct {
+	Mode fs.FileMode
+	// Reload names services that read this file; they are reloaded when the change is undone.
+	Reload []string
+}
+
+// WriteFile replaces path with data. The previous content (or the fact that there was no
+// file) is recorded, so undo puts back exactly what was there. Writing identical content is a
+// no-op and records nothing.
+func (t *Tx) WriteFile(path string, data []byte, o FileOpts) error {
+	return t.writeFile(path, data, o, "")
+}
+
+// WriteSharedFile is WriteFile for a file several owners rely on (a repository definition):
+// it stays until the last of them is gone.
+func (t *Tx) WriteSharedFile(key, path string, data []byte, o FileOpts) error {
+	return t.need(key, func() error { return t.writeFile(path, data, o, key) })
+}
+
+func (t *Tx) writeFile(path string, data []byte, o FileOpts, key string) error {
+	if o.Mode == 0 {
+		o.Mode = 0o644
+	}
+	real := t.Path(path)
+	d := fileData{Path: path, Hash: sum(data), Reload: o.Reload}
+	old, err := os.ReadFile(real)
+	switch {
+	case err == nil:
+		if bytes.Equal(old, data) {
+			return nil
+		}
+		st, _ := os.Stat(real)
+		d.Existed, d.Mode = true, uint32(st.Mode().Perm())
+		d.Owner = ownerOf(st)
+		d.Backup = filepath.Join(t.e.Ledger.BackupDir(), sum(old)[:32])
+		if err := atomicfile.Write(d.Backup, old, 0o600); err != nil {
+			return fmt.Errorf("could not keep a copy of %s: %w", path, err)
+		}
+	case errors.Is(err, os.ErrNotExist):
+	default:
+		return err
+	}
+	r := Record{Kind: KindFile, Title: "write " + path, Data: encode(d), Pending: true}
+	if key != "" {
+		r.Owner, r.Key = "shared:"+key, key
+	}
+	if err := t.mkdirParents(filepath.Dir(path)); err != nil {
+		return err
+	}
+	rec, err := t.record(r)
+	if err != nil {
+		return err
+	}
+	if err := atomicfile.Write(real, data, o.Mode); err != nil {
+		return err
+	}
+	if d.Existed {
+		chownLike(real, d.Owner)
+	}
+	return t.done(rec)
+}
+
+type lineData struct {
+	Path    string `json:"path"`
+	Line    string `json:"line"`
+	Created bool   `json:"created"` // the file did not exist before
+}
+
+// EnsureLine makes sure path (a file Haznedar does not own, like /etc/samba/smb.conf) contains
+// line. The line is a shared resource: it stays while any owner needs it. If after is non-empty
+// the line is inserted right after the first line equal to after (e.g. "[global]").
+func (t *Tx) EnsureLine(path, line, after string) error {
+	key := "line:" + path + ":" + line
+	return t.need(key, func() error {
+		real := t.Path(path)
+		old, err := os.ReadFile(real)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		for _, l := range strings.Split(string(old), "\n") {
+			if strings.TrimSpace(l) == line {
+				return nil // the admin already has it: not ours to remove later
+			}
+		}
+		d := lineData{Path: path, Line: line, Created: errors.Is(err, os.ErrNotExist)}
+		rec, err := t.record(Record{Kind: KindLine, Owner: "shared:" + key, Key: key, Title: fmt.Sprintf("add %q to %s", line, path), Data: encode(d), Pending: true})
+		if err != nil {
+			return err
+		}
+		if err := atomicfile.Write(real, insertLine(old, line, after), fileMode(real, 0o644)); err != nil {
+			return err
+		}
+		return t.done(rec)
+	})
+}
+
+func insertLine(old []byte, line, after string) []byte {
+	s := string(old)
+	if after != "" {
+		ls := strings.Split(s, "\n")
+		for i, l := range ls {
+			if strings.TrimSpace(l) == after {
+				out := append([]string{}, ls[:i+1]...)
+				out = append(out, line)
+				out = append(out, ls[i+1:]...)
+				return []byte(strings.Join(out, "\n"))
+			}
+		}
+	}
+	if s != "" && !strings.HasSuffix(s, "\n") {
+		s += "\n"
+	}
+	return []byte(s + line + "\n")
+}
+
+func fileMode(p string, def fs.FileMode) fs.FileMode {
+	if st, err := os.Stat(p); err == nil {
+		return st.Mode().Perm()
+	}
+	return def
+}
+
+type dirData struct {
+	Path string `json:"path"`
+}
+
+// Mkdir creates path with mode. Missing parent directories are shared resources: they stay
+// while any owner has something below them. Undo removes a directory only when it is empty:
+// files users put there are never deleted.
+func (t *Tx) Mkdir(path string, mode fs.FileMode) error {
+	path = filepath.Clean(path)
+	if err := t.mkdirParents(filepath.Dir(path)); err != nil {
+		return err
+	}
+	if _, err := os.Stat(t.Path(path)); err == nil {
+		return nil
+	}
+	return t.mkdirOne(path, mode, "")
+}
+
+func (t *Tx) mkdirOne(p string, mode fs.FileMode, key string) error {
+	r := Record{Kind: KindDir, Title: "create folder " + p, Data: encode(dirData{Path: p}), Pending: true}
+	if key != "" {
+		r.Owner, r.Key = "shared:"+key, key
+	}
+	rec, err := t.record(r)
+	if err != nil {
+		return err
+	}
+	if err := os.Mkdir(t.Path(p), mode); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	_ = os.Chmod(t.Path(p), mode)
+	return t.done(rec)
+}
+
+// mkdirParents makes sure dir and its parents exist, as shared directories.
+func (t *Tx) mkdirParents(dir string) error {
+	var chain []string
+	for p := filepath.Clean(dir); p != "/" && p != "."; p = filepath.Dir(p) {
+		chain = append([]string{p}, chain...)
+	}
+	for _, p := range chain {
+		key := "dir:" + p
+		if _, held := t.e.Ledger.sharedRecord(key); held {
+			if err := t.need(key, nil); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := os.Stat(t.Path(p)); err == nil {
+			continue // the admin's directory
+		}
+		if err := t.need(key, func() error { return t.mkdirOne(p, 0o755, key) }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type pkgData struct {
+	Logical string   `json:"logical"`
+	Names   []string `json:"names"`            // every package the install added, dependencies included
+	Before  []string `json:"before,omitempty"` // while pending: the requested names, for crash recovery
+}
+
+// NeedPackages makes sure the logical packages are installed. A package that was already
+// installed is never recorded (it is the admin's); one Haznedar installs is shared by every
+// owner that needs it and removed, with exactly the dependencies it brought, after the last.
+func (t *Tx) NeedPackages(ctx context.Context, pkgs ...platform.Pkg) error {
+	h := t.e.Host
+	if h.Pkgs == nil {
+		return fmt.Errorf("this system has no supported package manager (%s)", h.OS.Pretty)
+	}
+	for _, p := range pkgs {
+		spec, ok := platform.Spec(p, h.OS.Family)
+		if !ok {
+			msg := fmt.Sprintf("%s is not available on %s", p, h.OS.Pretty)
+			if spec.Note != "" {
+				msg += ": " + spec.Note
+			}
+			return errors.New(msg)
+		}
+		if spec.Repo != "" {
+			if err := t.needRepo(ctx, spec.Repo); err != nil {
+				return err
+			}
+		}
+		key := "pkg:" + string(p)
+		if err := t.need(key, func() error { return t.installPkg(ctx, key, string(p), spec.Names) }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (t *Tx) installPkg(ctx context.Context, key, logical string, names []string) error {
+	pm := t.e.Host.Pkgs
+	before, err := pm.InstalledSet(ctx)
+	if err != nil {
+		return err
+	}
+	var missing []string
+	for _, n := range names {
+		if !before[n] {
+			missing = append(missing, n)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	rec, err := t.record(Record{Kind: KindPkg, Owner: "shared:" + key, Key: key, Title: "install " + strings.Join(missing, " "),
+		Data: encode(pkgData{Logical: logical, Before: missing}), Pending: true})
+	if err != nil {
+		return err
+	}
+	if err := pm.Install(ctx, missing); err != nil {
+		return err
+	}
+	after, err := pm.InstalledSet(ctx)
+	if err != nil {
+		return err
+	}
+	added := platform.Diff(before, after)
+	rec.Data = encode(pkgData{Logical: logical, Names: added})
+	rec.Title = "install " + strings.Join(missing, " ")
+	if len(added) > len(missing) {
+		rec.Title += fmt.Sprintf(" (+%d dependencies)", len(added)-len(missing))
+	}
+	return t.done(rec)
+}
+
+type serviceData struct {
+	Name   string                `json:"name"`
+	Before platform.ServiceState `json:"before"`
+}
+
+// NeedService makes sure service name is enabled and running. Its state before is recorded
+// and restored after the last owner that needs it is gone.
+func (t *Tx) NeedService(ctx context.Context, name string) error {
+	if name == "" {
+		return errors.New("internal: empty service name")
+	}
+	key := "svc:" + name
+	err := t.need(key, func() error {
+		sm := t.e.Host.Services
+		st, err := sm.State(ctx, name)
+		if err != nil {
+			return err
+		}
+		if !st.Exists {
+			return fmt.Errorf("service %s is not installed", name)
+		}
+		if st.Enabled && st.Active {
+			return nil
+		}
+		rec, err := t.record(Record{Kind: KindService, Owner: "shared:" + key, Key: key, Title: "enable and start " + name, Data: encode(serviceData{Name: name, Before: st}), Pending: true})
+		if err != nil {
+			return err
+		}
+		if err := sm.Enable(ctx, name, true); err != nil {
+			return err
+		}
+		return t.done(rec)
+	})
+	if err != nil {
+		return err
+	}
+	// Shared and already recorded: still make sure it runs now.
+	st, _ := t.e.Host.Services.State(ctx, name)
+	if !st.Active {
+		return t.e.Host.Services.Start(ctx, name)
+	}
+	return nil
+}
+
+// Reload reloads (or restarts) a running service after a configuration change. Nothing is
+// recorded: undoing the file change reloads it again (FileOpts.Reload).
+func (t *Tx) Reload(ctx context.Context, name string) error {
+	return t.e.Host.Services.Reload(ctx, name)
+}
+
+type portData struct {
+	Port     platform.Port `json:"port"`
+	Firewall string        `json:"firewall"`
+}
+
+// NeedPorts opens firewall ports (shared, reference counted). With no active firewall nothing
+// is recorded.
+func (t *Tx) NeedPorts(ctx context.Context, ports ...platform.Port) error {
+	fw := t.e.Host.FW
+	if fw == nil || fw.Name() == "none" {
+		return nil
+	}
+	for _, p := range ports {
+		if err := p.Validate(); err != nil {
+			return err
+		}
+		key := "port:" + string(p)
+		err := t.need(key, func() error {
+			open, err := fw.IsOpen(ctx, p)
+			if err != nil {
+				return err
+			}
+			if open {
+				return nil
+			}
+			rec, err := t.record(Record{Kind: KindPort, Owner: "shared:" + key, Key: key, Title: "open port " + string(p) + " in " + fw.Name(), Data: encode(portData{Port: p, Firewall: fw.Name()}), Pending: true})
+			if err != nil {
+				return err
+			}
+			if err := fw.Open(ctx, p); err != nil {
+				return err
+			}
+			return t.done(rec)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type execData struct {
+	Do   []string `json:"do"`
+	Undo []string `json:"undo"`
+	// IgnoreUndoFailure: the undo is best effort (the object may already be gone).
+	IgnoreUndoFailure bool `json:"ignoreUndoFailure,omitempty"`
+}
+
+// Exec runs do and records undo as its exact inverse. Keep marks user data: the undo then only
+// runs when this very transaction is rolled back (an empty pool that was just created), never
+// on uninstall or when the owner is removed.
+func (t *Tx) Exec(ctx context.Context, title string, do, undo []string, keep bool) error {
+	rec, err := t.record(Record{Kind: KindExec, Title: title, Data: encode(execData{Do: do, Undo: undo}), Pending: true, Keep: keep})
+	if err != nil {
+		return err
+	}
+	if _, err := sysrun.Run(ctx, t.e.Host.Runner, do...); err != nil {
+		// The command failed: whether it changed anything is unknown, so the undo stays
+		// recorded but must tolerate failure.
+		rec.Data = encode(execData{Do: do, Undo: undo, IgnoreUndoFailure: true})
+		_ = t.e.Ledger.update(rec)
+		return err
+	}
+	return t.done(rec)
+}
+
+// Undoable records an action that has an inverse without running anything now; use it when
+// the change itself needs stdin or several commands (do runs before, via Run/RunCmd).
+func (t *Tx) Undoable(title string, undo []string, keep bool) error {
+	_, err := t.record(Record{Kind: KindExec, Title: title, Data: encode(execData{Undo: undo}), Keep: keep})
+	return err
+}
+
+// need adds a reference from this transaction's owner to shared resource key, creating the
+// resource with create when no record holds it yet.
+func (t *Tx) need(key string, create func() error) error {
+	if _, ok := t.e.Ledger.sharedRecord(key); !ok && create != nil {
+		if err := create(); err != nil {
+			return err
+		}
+	}
+	// One reference per owner is enough.
+	if len(t.e.Ledger.Records(func(r Record) bool { return r.Kind == KindNeed && r.Key == key && r.Owner == t.owner })) > 0 {
+		return nil
+	}
+	_, err := t.record(Record{Kind: KindNeed, Key: key, Title: "needs " + key})
+	return err
+}
+
+func (t *Tx) needRepo(ctx context.Context, repo string) error {
+	h := t.e.Host
+	switch repo {
+	case "epel":
+		if h.OS.Family != platform.RHEL {
+			return nil
+		}
+		key := "repo:epel"
+		return t.need(key, func() error { return t.installPkg(ctx, key, "epel-release", []string{"epel-release"}) })
+	case "contrib":
+		if h.OS.ID != "debian" {
+			return nil // Ubuntu ships zfsutils-linux in main
+		}
+		key := "repo:contrib"
+		return t.need(key, func() error { return t.debianContrib(ctx, key) })
+	case "openzfs":
+		return t.needOpenZFSRepo(ctx)
+	}
+	return fmt.Errorf("internal: unknown repository %q", repo)
+}

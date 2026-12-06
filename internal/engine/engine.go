@@ -1,0 +1,248 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/onurbaydas/haznedar/internal/platform"
+)
+
+// Engine applies plans to a host. Only one transaction runs at a time: two flows changing
+// smb.conf or the package database at once is exactly the half-done state the engine exists
+// to prevent.
+type Engine struct {
+	Host   *platform.Host
+	Ledger *Ledger
+	mu     sync.Mutex
+	// Root prefixes every path the engine touches; tests point it at a temporary directory.
+	Root string
+}
+
+// New returns an engine for host h keeping its ledger in stateDir.
+func New(h *platform.Host, stateDir string) (*Engine, error) {
+	l, err := OpenLedger(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	return &Engine{Host: h, Ledger: l}, nil
+}
+
+// Step is one unit of a plan.
+type Step struct {
+	Title  string                                  `json:"title"`  // plain words for everyone: "Install the Samba file server"
+	Detail string                                  `json:"detail"` // what exactly happens, for experts: files, commands
+	Do     func(ctx context.Context, tx *Tx) error `json:"-"`
+}
+
+// Plan is everything one button press does.
+type Plan struct {
+	Title string `json:"title"`
+	Owner string `json:"owner"` // the object the changes belong to ("share:media")
+	Steps []Step `json:"steps"`
+}
+
+// EventStatus is the state of a step in a running plan.
+type EventStatus string
+
+const (
+	StepRunning    EventStatus = "running"
+	StepDone       EventStatus = "done"
+	StepFailed     EventStatus = "failed"
+	StepRolledBack EventStatus = "rolled-back"
+	PlanDone       EventStatus = "plan-done"
+	PlanFailed     EventStatus = "plan-failed"
+)
+
+// Event reports progress to whoever watches (the UI, the CLI).
+type Event struct {
+	Time    time.Time   `json:"time"`
+	Step    int         `json:"step"` // 1-based; 0 for plan-level events
+	Total   int         `json:"total"`
+	Title   string      `json:"title"`
+	Status  EventStatus `json:"status"`
+	Message string      `json:"message,omitempty"`
+}
+
+// Result is how a plan ended.
+type Result struct {
+	OK         bool   `json:"ok"`
+	FailedStep string `json:"failedStep,omitempty"`
+	Error      string `json:"error,omitempty"`
+	// RollbackErrors lists changes that could not be undone; they stay in the ledger so a
+	// later retry (or uninstall) can still undo them.
+	RollbackErrors []string `json:"rollbackErrors,omitempty"`
+	Notes          []string `json:"notes,omitempty"`
+}
+
+// Apply runs plan p as one transaction. On any error every change made so far is undone in
+// reverse order and the result says which step failed and why.
+func (e *Engine) Apply(ctx context.Context, p Plan, emit func(Event)) Result {
+	if emit == nil {
+		emit = func(Event) {}
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	total := len(p.Steps)
+	txID, err := e.Ledger.beginTx(p.Title, p.Owner)
+	if err != nil {
+		return Result{Error: "could not write the ledger: " + err.Error()}
+	}
+	tx := &Tx{e: e, id: txID, owner: p.Owner}
+	for i, s := range p.Steps {
+		emit(Event{Time: time.Now(), Step: i + 1, Total: total, Title: s.Title, Status: StepRunning})
+		err := ctx.Err()
+		if err == nil {
+			err = safeDo(ctx, s, tx)
+		}
+		if err != nil {
+			emit(Event{Time: time.Now(), Step: i + 1, Total: total, Title: s.Title, Status: StepFailed, Message: err.Error()})
+			// Roll back with a fresh context: a cancelled request must not stop the cleanup.
+			rctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+			rb := e.rollbackLocked(rctx, txID)
+			cancel()
+			for j := i; j >= 1; j-- {
+				emit(Event{Time: time.Now(), Step: j, Total: total, Title: p.Steps[j-1].Title, Status: StepRolledBack})
+			}
+			msg := "Nothing was changed: every step was undone."
+			if len(rb) > 0 {
+				msg = "Some changes could not be undone; see the details."
+			}
+			emit(Event{Time: time.Now(), Total: total, Title: p.Title, Status: PlanFailed, Message: msg})
+			return Result{FailedStep: s.Title, Error: err.Error(), RollbackErrors: rb, Notes: tx.notes}
+		}
+		emit(Event{Time: time.Now(), Step: i + 1, Total: total, Title: s.Title, Status: StepDone})
+	}
+	if err := e.Ledger.endTx(txID); err != nil {
+		return Result{Error: "the changes were made but the ledger could not be saved: " + err.Error()}
+	}
+	emit(Event{Time: time.Now(), Total: total, Title: p.Title, Status: PlanDone})
+	return Result{OK: true, Notes: tx.notes}
+}
+
+func safeDo(ctx context.Context, s Step, tx *Tx) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("internal error in step %q: %v", s.Title, r)
+		}
+	}()
+	if s.Do == nil {
+		return nil
+	}
+	return s.Do(ctx, tx)
+}
+
+// rollbackLocked undoes the records of transaction txID, newest first, then removes shared
+// resources nobody needs any more. It returns the changes that could not be undone.
+func (e *Engine) rollbackLocked(ctx context.Context, txID string) []string {
+	recs := e.Ledger.Records(func(r Record) bool { return r.Tx == txID })
+	errs := e.undoAll(ctx, recs, true)
+	errs = append(errs, e.gcLocked(ctx, true)...)
+	_ = e.Ledger.endTx(txID)
+	return errs
+}
+
+func (e *Engine) undoAll(ctx context.Context, recs []Record, rollback bool) []string {
+	var errs []string
+	for i := len(recs) - 1; i >= 0; i-- {
+		r := recs[i]
+		if r.Keep && !rollback {
+			continue
+		}
+		if err := e.undo(ctx, r, rollback); err != nil {
+			var kept *KeptError
+			if errors.As(err, &kept) {
+				_ = e.Ledger.remove(r.ID) // deliberately left in place: not an error
+				continue
+			}
+			errs = append(errs, fmt.Sprintf("%s: %v", r.Title, err))
+			continue
+		}
+		_ = e.Ledger.remove(r.ID)
+	}
+	return errs
+}
+
+// gcLocked undoes shared resources (packages, services, ports, include lines) that no owner
+// needs any more.
+func (e *Engine) gcLocked(ctx context.Context, rollback bool) []string {
+	recs := e.Ledger.Records(func(r Record) bool { return r.Kind != KindNeed && r.Key != "" })
+	var orphans []Record
+	for _, r := range recs {
+		if e.Ledger.needs(r.Key) == 0 {
+			orphans = append(orphans, r)
+		}
+	}
+	return e.undoAll(ctx, orphans, rollback)
+}
+
+// Recover rolls back transactions that were interrupted by a crash or power loss. The daemon
+// calls it before it serves anything.
+func (e *Engine) Recover(ctx context.Context) []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var errs []string
+	for _, t := range e.Ledger.OpenTxs() {
+		errs = append(errs, e.rollbackLocked(ctx, t.ID)...)
+	}
+	return errs
+}
+
+// RemoveOwner undoes every change that belongs to owner (a share being deleted, for example)
+// as its own transaction. User data records (Keep) are left alone unless purgeData is set;
+// even then only records that say how to remove them safely are undone.
+func (e *Engine) RemoveOwner(ctx context.Context, owner string) []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	recs := e.Ledger.Records(func(r Record) bool { return r.Owner == owner })
+	errs := e.undoAll(ctx, recs, false)
+	// Keep records of this owner are forgotten, not undone: the data stays.
+	for _, r := range e.Ledger.Records(func(r Record) bool { return r.Owner == owner && r.Keep }) {
+		_ = e.Ledger.remove(r.ID)
+	}
+	return append(errs, e.gcLocked(ctx, false)...)
+}
+
+// Uninstall undoes every change Haznedar ever made, newest first, except user data.
+func (e *Engine) Uninstall(ctx context.Context) []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var errs []string
+	for _, t := range e.Ledger.OpenTxs() {
+		errs = append(errs, e.rollbackLocked(ctx, t.ID)...)
+	}
+	recs := e.Ledger.Records(func(r Record) bool { return r.Kind == KindNeed || r.Key == "" })
+	errs = append(errs, e.undoAll(ctx, recs, false)...)
+	errs = append(errs, e.gcLocked(ctx, false)...)
+	return errs
+}
+
+// KeptError says a change was deliberately not undone (another package now depends on a
+// package Haznedar installed, the admin edited a file Haznedar wrote …).
+type KeptError struct{ Reason string }
+
+func (k *KeptError) Error() string { return k.Reason }
+
+func decode[T any](r Record) (T, error) {
+	var v T
+	err := json.Unmarshal(r.Data, &v)
+	return v, err
+}
+
+func encode(v any) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+// Describe lists the steps of a plan without running it (the expert "what will happen" view).
+func Describe(p Plan) []map[string]string {
+	out := make([]map[string]string, 0, len(p.Steps))
+	for _, s := range p.Steps {
+		out = append(out, map[string]string{"title": s.Title, "detail": strings.TrimSpace(s.Detail)})
+	}
+	return out
+}
