@@ -10,7 +10,32 @@ real (virtual) machine; the test that proves it is named next to it.
 | Area | State | Proof |
 |---|---|---|
 | Transaction engine (ledger, rollback, crash recovery, reference-counted shared resources, uninstall) | done | `go test ./internal/engine` |
-| Platform layer (os-release, apt/dnf/zypper/pacman/apk, systemd/OpenRC, firewalld/ufw) | written, unit tested | `go test ./internal/platform`; VM matrix pending |
+| Platform layer (os-release, apt/dnf/zypper/pacman/apk, systemd/OpenRC, firewalld/ufw) | written, unit tested | `go test ./internal/platform`; VM matrix below |
+| Disks (lsblk inventory, safety classification), SMART | done | unit tests on real lsblk output; VM |
+| Pools: mdadm RAID, ZFS, Btrfs, LVM thin, single disk, LUKS2 encryption | written; mdadm tested on Debian 13 | `dev/lab/e2e-basic.sh` |
+| Users and groups (system account + Samba password) | done | e2e |
+| Shares: SMB (ACLs, recycle bin, Time Machine, previous versions), NFS (squash/mapping) | done | e2e: SMB from host, NFS from a client VM |
+| Lab: throwaway VMs from cloud images, clean-uninstall snapshot diff | done | `dev/lab/lab.sh`, `dev/lab/snapshot.sh` |
+
+## Test log
+
+| Date | System | Scenario | Result |
+|---|---|---|---|
+| 2026-12-06 | Debian 13 (cloud image, kernel 6.12) | e2e-basic: mdadm RAID 5 + ext4, user, SMB+NFS share, forced rollback, reboot, uninstall | 10/10 pass; system identical after uninstall, data intact |
+
+### Bugs the VM tests found (and their fixes)
+- mdadm named the array `hz-deb13:data` after reboot (initramfs host name differs): arrays are
+  created with `--homehost=any` and addressed by `/dev/disk/by-id/md-uuid-…`.
+- A new RAID 5 was reported "degraded" while mdadm built it: reported as "rebuilding" now.
+- Uninstall left the pool mounted: units Haznedar defines get an owned enable record written
+  after the unit file, so undo stops the unit before deleting its file.
+- Debian package scripts create system accounts (`_rpc`, `statd`, `sambashare`) and keep them
+  on purge: Haznedar records accounts that appear during an install and removes them with the
+  packages.
+- Debian's mdadm purge leaves `mdmonitor.service` running: after removing packages, running
+  units whose unit file is gone are stopped.
+- NFS with `all_squash` mapped clients to `nobody`, who has no access: a "map everyone to user"
+  option (anonuid/anongid) was added.
 
 ## Decisions
 
@@ -54,3 +79,20 @@ Each decision: what, alternatives, why. Sources are linked where a fact was look
 ### D5 — License: AGPL-3.0-or-later
 - Same as the quality bar (VirtoMir). Protects a network service from closed forks. Compatible
   with the GPL tools it drives (it calls them as programs, links none of them).
+
+### D6 — Samba: one include line at the end of smb.conf
+- The include must be the *last* line: placed after `[global]` it would pull the admin's
+  following global parameters into Haznedar's last share section. Samba allows `[global]`
+  to be reopened, so Haznedar can still add global parameters from its own file.
+
+### D7 — Arrays and file systems are mounted by UUID with systemd mount units (`nofail`)
+- `/etc/fstab` is the admin's; device names change; a missing disk must not stop the boot.
+
+### D8 — Share folders are ZFS datasets or Btrfs subvolumes when possible
+- Per-share snapshots, quotas and "Previous Versions" need a dataset/subvolume boundary.
+  On ext4/xfs pools a share is a folder.
+
+### D9 — Share permissions are POSIX ACLs on the folder, mirrored in Samba
+- Alternatives: per-share Unix groups (TrueNAS-style group juggling), Samba-only permissions
+  (do not apply to NFS, SFTP or local processes). ACLs work for every protocol; Samba's
+  `valid users`/`write list` add a second, protocol-level check.

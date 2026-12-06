@@ -1,0 +1,141 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/onurbaydas/haznedar/internal/app"
+	"github.com/onurbaydas/haznedar/internal/shares"
+	"github.com/onurbaydas/haznedar/internal/storage"
+	"github.com/onurbaydas/haznedar/internal/users"
+)
+
+// cli runs a command in this process. It needs the state lock: when the daemon runs, the
+// command is sent to it instead (client.go).
+func cli(ctx context.Context, stateDir, cmd string, args []string) error {
+	if os.Geteuid() != 0 {
+		return errors.New("run as root (sudo haznedar " + cmd + ")")
+	}
+	lock, err := app.Lock(stateDir)
+	if errors.Is(err, app.ErrLocked) {
+		return viaDaemon(ctx, cmd, args)
+	}
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	a, err := app.Open(ctx, stateDir, logger())
+	if err != nil {
+		return err
+	}
+	has := func(f string) bool { return slices.Contains(args, f) }
+	need := func(n int) error {
+		if len(args) < n {
+			return fmt.Errorf("%s needs %d argument(s); see haznedar help", cmd, n)
+		}
+		return nil
+	}
+	switch cmd {
+	case "info":
+		return printJSON(map[string]any{"host": a.Host, "pools": a.PoolCapabilities(), "version": app.Version})
+	case "disks":
+		d, err := a.Disks(ctx)
+		if err != nil {
+			return err
+		}
+		return printJSON(d)
+	case "pools":
+		return printJSON(a.Pools(ctx))
+	case "pool-create":
+		if err := need(1); err != nil {
+			return err
+		}
+		var req storage.PoolRequest
+		if err := readJSON(args[0], &req); err != nil {
+			return err
+		}
+		return jobResult(a.CreatePool(ctx, req, "root", true))
+	case "pool-remove":
+		if err := need(1); err != nil {
+			return err
+		}
+		return jobResult(a.RemovePool(ctx, args[0], has("--destroy"), args[0], "root"))
+	case "shares":
+		return printJSON(a.Shares())
+	case "share-save":
+		if err := need(1); err != nil {
+			return err
+		}
+		var s shares.Share
+		if err := readJSON(args[0], &s); err != nil {
+			return err
+		}
+		return jobResult(a.SaveShare(ctx, s, "root", true))
+	case "share-delete":
+		if err := need(1); err != nil {
+			return err
+		}
+		return jobResult(a.DeleteShare(args[0], has("--delete-data"), args[0], "root", true))
+	case "users":
+		u, g := a.Users(ctx)
+		return printJSON(map[string]any{"users": u, "groups": g})
+	case "user-create":
+		if err := need(1); err != nil {
+			return err
+		}
+		pw, err := readPassword()
+		if err != nil {
+			return err
+		}
+		return jobResult(a.CreateUser(users.Request{Name: args[0], Password: pw}, "root", true))
+	case "user-delete":
+		if err := need(1); err != nil {
+			return err
+		}
+		return jobResult(a.DeleteUser(ctx, args[0], "root", true))
+	case "jobs":
+		return printJSON(a.Jobs.List(50))
+	case "ledger":
+		return printJSON(a.Engine.Ledger.Records(nil))
+	case "uninstall":
+		return uninstall(ctx, a, has("--yes"))
+	}
+	usage()
+	return fmt.Errorf("unknown command %q", cmd)
+}
+
+func readPassword() (string, error) {
+	r := bufio.NewReader(os.Stdin)
+	l, err := r.ReadString('\n')
+	if err != nil && l == "" {
+		return "", errors.New("give the password on standard input")
+	}
+	return strings.TrimRight(l, "\r\n"), nil
+}
+
+func uninstall(ctx context.Context, a *app.App, yes bool) error {
+	recs := a.Engine.Ledger.Records(nil)
+	fmt.Printf("Haznedar will undo %d recorded changes. Pools, shares' files, users' data and encryption keys stay.\n", len(recs))
+	if !yes {
+		fmt.Print("Continue? [y/N] ")
+		var ans string
+		fmt.Scanln(&ans)
+		if !strings.EqualFold(strings.TrimSpace(ans), "y") {
+			return errors.New("cancelled")
+		}
+	}
+	errs := a.Engine.Uninstall(ctx)
+	for _, e := range errs {
+		fmt.Println("could not undo:", e)
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("%d changes could not be undone; they are still in the ledger, run uninstall again after fixing them", len(errs))
+	}
+	fmt.Println("All changes were undone.")
+	return nil
+}

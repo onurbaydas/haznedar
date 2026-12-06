@@ -77,6 +77,11 @@ func (e *Engine) undo(ctx context.Context, r Record, rollback bool) error {
 			return nil
 		}
 		_, err = sysrun.Run(ctx, e.Host.Runner, d.Undo...)
+		for _, c := range d.Then {
+			if _, e2 := sysrun.Run(ctx, e.Host.Runner, c...); e2 != nil && err == nil {
+				err = e2
+			}
+		}
 		if err != nil && (d.IgnoreUndoFailure || r.Pending) {
 			return nil
 		}
@@ -117,6 +122,9 @@ func (e *Engine) undoFile(ctx context.Context, r Record) error {
 		chownLike(real, d.Owner)
 	} else if err := os.Remove(real); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
+	}
+	if d.Unit {
+		_ = e.Host.Services.DaemonReload(ctx)
 	}
 	for _, s := range d.Reload {
 		if st, _ := e.Host.Services.State(ctx, s); st.Active {
@@ -176,11 +184,26 @@ func (e *Engine) undoPkg(ctx context.Context, d pkgData) error {
 			present = append(present, n)
 		}
 	}
-	if len(present) == 0 {
-		return nil
+	if len(present) > 0 {
+		if err := pm.CanRemove(ctx, present); err != nil {
+			return &KeptError{Reason: fmt.Sprintf("packages %s were kept: %v", strings.Join(present, " "), err)}
+		}
+		if err := pm.Remove(ctx, present); err != nil {
+			return err
+		}
+		_ = e.Host.Services.StopOrphans(ctx)
 	}
-	if err := pm.CanRemove(ctx, present); err != nil {
-		return &KeptError{Reason: fmt.Sprintf("packages %s were kept: %v", strings.Join(present, " "), err)}
+	// System accounts the packages created, newest first. Removal fails harmlessly for an
+	// account a running process still uses; it then stays.
+	for i := len(d.Users) - 1; i >= 0; i-- {
+		if accountNames(e.path("/etc/passwd"))[d.Users[i]] {
+			_, _ = sysrun.Run(ctx, e.Host.Runner, "userdel", d.Users[i])
+		}
 	}
-	return pm.Remove(ctx, present)
+	for i := len(d.Groups) - 1; i >= 0; i-- {
+		if accountNames(e.path("/etc/group"))[d.Groups[i]] {
+			_, _ = sysrun.Run(ctx, e.Host.Runner, "groupdel", d.Groups[i])
+		}
+	}
+	return nil
 }

@@ -1,0 +1,536 @@
+package storage
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/onurbaydas/haznedar/internal/engine"
+	"github.com/onurbaydas/haznedar/internal/platform"
+	"github.com/onurbaydas/haznedar/internal/sysrun"
+)
+
+// KeyDir holds keys of pools that unlock at boot. Keys are never removed by an uninstall:
+// without them the data could not be read.
+const KeyDir = "/etc/haznedar/keys"
+
+// CreatePoolPlan returns the plan that creates the pool described by req (already validated)
+// and fills *out as it goes, so the caller stores exactly what was made.
+func CreatePoolPlan(h *platform.Host, req PoolRequest, out *Pool) engine.Plan {
+	*out = Pool{Name: req.Name, Type: req.Type, Layout: req.Layout, FS: req.FS, Mountpoint: req.Mountpoint,
+		Encrypted: req.Encrypt, AutoUnlock: req.Encrypt && req.AutoUnlock, Created: time.Now().UTC()}
+	var disks []Disk
+	p := engine.Plan{Title: "Create pool " + req.Name, Owner: out.Owner()}
+	add := func(title, detail string, do func(context.Context, *engine.Tx) error) {
+		p.Steps = append(p.Steps, engine.Step{Title: title, Detail: detail, Do: do})
+	}
+
+	add("Install the storage tools", "packages for "+req.Type, func(ctx context.Context, tx *engine.Tx) error {
+		pk := []platform.Pkg{PkgFor(req.Type)}
+		if req.FS != "" {
+			pk = append(pk, fsPkg(req.FS))
+		}
+		if req.Encrypt && req.Type != TypeZFS {
+			pk = append(pk, platform.PkgCryptsetup)
+		}
+		return tx.NeedPackages(ctx, pk...)
+	})
+	if req.Type == TypeZFS {
+		add("Load the ZFS kernel module", "modprobe zfs", func(ctx context.Context, tx *engine.Tx) error {
+			if _, err := tx.Run(ctx, "modprobe", "zfs"); err != nil {
+				return fmt.Errorf("the ZFS kernel module does not load (%v); on a new kernel the module may not be built yet", err)
+			}
+			return nil
+		})
+	}
+	add("Check the disks once more", "refuse system disks, mounted disks and pool members; data only with confirmation",
+		func(ctx context.Context, tx *engine.Tx) error {
+			var err error
+			disks, err = CheckDisksUsable(ctx, tx.Host().Runner, req.Disks, req.EraseConfirm)
+			if err != nil {
+				return err
+			}
+			for _, d := range disks {
+				out.Disks = append(out.Disks, d.DevPath())
+			}
+			return nil
+		})
+	add("Erase old signatures on the chosen disks", "wipefs --all on each disk (only free or confirmed disks reach this step)",
+		func(ctx context.Context, tx *engine.Tx) error {
+			for _, d := range disks {
+				if d.State == DiskFree {
+					continue
+				}
+				if _, err := tx.Run(ctx, "wipefs", "--all", "--force", d.Path); err != nil {
+					return err
+				}
+			}
+			_, _ = tx.Run(ctx, "udevadm", "settle")
+			return nil
+		})
+
+	switch req.Type {
+	case TypeZFS:
+		add("Create the ZFS pool", zfsCreateDetail(req), func(ctx context.Context, tx *engine.Tx) error { return zfsCreate(ctx, tx, req, out) })
+		add("Start the ZFS services", "zfs-import-cache, zfs-mount, zfs-zed, zfs.target", func(ctx context.Context, tx *engine.Tx) error {
+			for _, s := range []string{"zfs-import-cache.service", "zfs-mount.service", "zfs-zed.service", "zfs.target"} {
+				if st, _ := tx.Host().Services.State(ctx, s); st.Exists {
+					if err := tx.NeedService(ctx, s); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		})
+	case TypeMD:
+		add("Create the RAID array", fmt.Sprintf("mdadm --create /dev/md/%s --level=%s", req.Name, strings.TrimPrefix(req.Layout, "raid")),
+			func(ctx context.Context, tx *engine.Tx) error { return mdCreate(ctx, tx, req, disks, out) })
+		addEncryptAndFS(add, req, out, func() []string { return []string{out.Array} })
+	case TypeSingle:
+		add("Partition the disk", "one GPT partition over the whole disk (sfdisk)", func(ctx context.Context, tx *engine.Tx) error {
+			return singlePartition(ctx, tx, disks[0], out)
+		})
+		addEncryptAndFS(add, req, out, func() []string { return []string{out.Array} })
+	case TypeBtrfs:
+		if req.Encrypt {
+			add("Encrypt the disks", "LUKS2 on each disk", func(ctx context.Context, tx *engine.Tx) error {
+				devs := make([]string, len(disks))
+				for i, d := range disks {
+					devs[i] = d.DevPath()
+				}
+				return luksLayer(ctx, tx, req, out, devs)
+			})
+		}
+		add("Create the Btrfs file system", fmt.Sprintf("mkfs.btrfs -d %s -m %s", req.Layout, btrfsMeta(req.Layout)), func(ctx context.Context, tx *engine.Tx) error {
+			return btrfsCreate(ctx, tx, req, disks, out)
+		})
+		addMount(add, req, out)
+	case TypeLVM:
+		if req.Encrypt {
+			add("Encrypt the disks", "LUKS2 on each disk", func(ctx context.Context, tx *engine.Tx) error {
+				devs := make([]string, len(disks))
+				for i, d := range disks {
+					devs[i] = d.DevPath()
+				}
+				return luksLayer(ctx, tx, req, out, devs)
+			})
+		}
+		add("Create the volume group and thin pool", "pvcreate, vgcreate, lvcreate --type thin-pool", func(ctx context.Context, tx *engine.Tx) error {
+			return lvmCreate(ctx, tx, req, disks, out)
+		})
+	}
+	add("Check the pool", "the pool is online and its mount point is writable", func(ctx context.Context, tx *engine.Tx) error {
+		return verifyPool(ctx, tx, out)
+	})
+	return p
+}
+
+// PkgFor is the tool package of a pool type.
+func PkgFor(t string) platform.Pkg {
+	switch t {
+	case TypeZFS:
+		return platform.PkgZFS
+	case TypeMD:
+		return platform.PkgMdadm
+	case TypeBtrfs:
+		return platform.PkgBtrfs
+	case TypeLVM:
+		return platform.PkgLVM
+	}
+	return platform.PkgE2fs
+}
+
+func fsPkg(fs string) platform.Pkg {
+	switch fs {
+	case "xfs":
+		return platform.PkgXFS
+	case "btrfs":
+		return platform.PkgBtrfs
+	}
+	return platform.PkgE2fs
+}
+
+func addEncryptAndFS(add func(string, string, func(context.Context, *engine.Tx) error), req PoolRequest, out *Pool, base func() []string) {
+	if req.Encrypt {
+		add("Encrypt the volume", "LUKS2 (cryptsetup luksFormat), key in "+KeyDir+" when it unlocks at boot", func(ctx context.Context, tx *engine.Tx) error {
+			return luksLayer(ctx, tx, req, out, base())
+		})
+	}
+	add("Create the "+req.FS+" file system", "mkfs."+req.FS+" -L "+req.Name, func(ctx context.Context, tx *engine.Tx) error {
+		dev := base()[0]
+		if len(out.Mappers) > 0 {
+			dev = "/dev/mapper/" + out.Mappers[0]
+		}
+		if err := mkfs(ctx, tx, req.FS, req.Name, dev); err != nil {
+			return err
+		}
+		out.Device = dev
+		return nil
+	})
+	addMount(add, req, out)
+}
+
+func addMount(add func(string, string, func(context.Context, *engine.Tx) error), req PoolRequest, out *Pool) {
+	add("Mount it at "+req.Mountpoint, "a systemd mount unit, enabled at boot (nofail)", func(ctx context.Context, tx *engine.Tx) error {
+		return mountPool(ctx, tx, out)
+	})
+}
+
+func mkfs(ctx context.Context, tx *engine.Tx, fs, label, dev string) error {
+	var argv []string
+	switch fs {
+	case "ext4":
+		argv = []string{"mkfs.ext4", "-q", "-F", "-L", trunc(label, 16), "-m", "1", dev}
+	case "xfs":
+		argv = []string{"mkfs.xfs", "-q", "-f", "-L", trunc(label, 12), dev}
+	case "btrfs":
+		argv = []string{"mkfs.btrfs", "-q", "-f", "-L", label, dev}
+	default:
+		return fmt.Errorf("unknown file system %s", fs)
+	}
+	// A new file system on a device created in this same transaction: undoing the device
+	// undoes the file system, so nothing is recorded here.
+	_, err := tx.Run(ctx, argv...)
+	return err
+}
+
+func trunc(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+func zfsCreateArgs(req PoolRequest, devs []string) []string {
+	ashift := req.Ashift
+	if ashift == 0 {
+		ashift = 12 // 4 KiB sectors: right for every modern disk, harmless on 512-byte ones
+	}
+	comp := req.Compression
+	if comp == "" {
+		comp = "lz4"
+	}
+	args := []string{"zpool", "create", "-f", "-o", fmt.Sprintf("ashift=%d", ashift), "-o", "autotrim=on",
+		"-O", "compression=" + comp, "-O", "atime=off", "-O", "xattr=sa", "-O", "acltype=posixacl",
+		"-O", "dnodesize=auto", "-O", "normalization=formD", "-m", req.Mountpoint}
+	if req.Encrypt {
+		loc := "prompt"
+		if req.AutoUnlock {
+			loc = "file://" + KeyDir + "/" + req.Name + ".key"
+		}
+		args = append(args, "-O", "encryption=aes-256-gcm", "-O", "keyformat=passphrase", "-O", "keylocation="+loc)
+	}
+	args = append(args, req.Name)
+	if req.Layout != "stripe" {
+		args = append(args, req.Layout)
+	}
+	return append(args, devs...)
+}
+
+func zfsCreateDetail(req PoolRequest) string {
+	return strings.Join(zfsCreateArgs(req, []string{"<disks>"}), " ")
+}
+
+func zfsCreate(ctx context.Context, tx *engine.Tx, req PoolRequest, out *Pool) error {
+	if req.Encrypt && req.AutoUnlock {
+		if err := writeKey(tx, req.Name, []byte(req.Passphrase)); err != nil {
+			return err
+		}
+	}
+	argv := zfsCreateArgs(req, out.Disks)
+	if req.Encrypt && !req.AutoUnlock {
+		// keylocation=prompt reads the passphrase from stdin when it is not a terminal.
+		if err := tx.Undoable("create ZFS pool "+req.Name, []string{"zpool", "destroy", "-f", req.Name}, true); err != nil {
+			return err
+		}
+		if _, err := tx.RunCmd(ctx, sysrun.Cmd{Argv: argv, Stdin: []byte(req.Passphrase + "\n"), Secret: true}); err != nil {
+			return err
+		}
+		out.Device = req.Name
+		return nil
+	}
+	if err := tx.Exec(ctx, "create ZFS pool "+req.Name, argv, []string{"zpool", "destroy", "-f", req.Name}, true); err != nil {
+		return err
+	}
+	out.Device = req.Name
+	return nil
+}
+
+func writeKey(tx *engine.Tx, name string, key []byte) error {
+	if err := tx.Mkdir(KeyDir, 0o700); err != nil {
+		return err
+	}
+	return tx.WriteFile(KeyDir+"/"+name+".key", key, engine.FileOpts{Mode: 0o400, Keep: true})
+}
+
+func mdCreate(ctx context.Context, tx *engine.Tx, req PoolRequest, disks []Disk, out *Pool) error {
+	level := strings.TrimPrefix(req.Layout, "raid")
+	// --homehost=any: the array keeps its plain name (/dev/md/<name>) when the initramfs runs
+	// under another host name, or when the disks move to another server.
+	argv := []string{"mdadm", "--create", "/dev/md/" + req.Name, "--run", "--metadata=1.2", "--name=" + req.Name, "--homehost=any",
+		"--level=" + level, fmt.Sprintf("--raid-devices=%d", len(disks))}
+	if level != "0" {
+		argv = append(argv, "--bitmap=internal")
+	}
+	undo := [][]string{{"mdadm", "--stop", "/dev/md/" + req.Name}}
+	for _, d := range disks {
+		argv = append(argv, d.DevPath())
+		undo = append(undo, []string{"mdadm", "--zero-superblock", d.DevPath()})
+	}
+	if err := tx.ExecUndoMany(ctx, "create RAID array "+req.Name, argv, undo, true); err != nil {
+		return err
+	}
+	_, _ = tx.Run(ctx, "udevadm", "settle")
+	// Refer to the array by its RAID UUID from now on: names can change, the UUID cannot.
+	exp, err := tx.Run(ctx, "mdadm", "--detail", "--export", "/dev/md/"+req.Name)
+	if err != nil {
+		return err
+	}
+	out.Array = "/dev/md/" + req.Name
+	if u := exportValue(exp, "MD_UUID"); u != "" {
+		out.Array = "/dev/disk/by-id/md-uuid-" + u
+	}
+	out.Device = out.Array
+	return nil
+}
+
+func exportValue(s, key string) string {
+	for _, l := range strings.Split(s, "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(l), "="); ok && k == key {
+			return v
+		}
+	}
+	return ""
+}
+
+func singlePartition(ctx context.Context, tx *engine.Tx, d Disk, out *Pool) error {
+	// "label: gpt" and one Linux partition using all space; sfdisk is part of util-linux,
+	// which every distribution has.
+	if err := tx.Undoable("partition "+d.Path, []string{"wipefs", "--all", "--force", d.Path}, true); err != nil {
+		return err
+	}
+	if _, err := tx.RunCmd(ctx, sysrun.Cmd{Argv: []string{"sfdisk", "--quiet", "--wipe", "always", d.Path}, Stdin: []byte("label: gpt\n,,L\n")}); err != nil {
+		return err
+	}
+	_, _ = tx.Run(ctx, "udevadm", "settle")
+	part, err := firstPartition(ctx, tx.Host().Runner, d.Path)
+	if err != nil {
+		return err
+	}
+	out.Device = part
+	return nil
+}
+
+func firstPartition(ctx context.Context, r sysrun.Runner, disk string) (string, error) {
+	out, err := sysrun.Run(ctx, r, "lsblk", "-nlpo", "NAME,TYPE", disk)
+	if err != nil {
+		return "", err
+	}
+	for _, l := range strings.Split(out, "\n") {
+		if f := strings.Fields(l); len(f) == 2 && f[1] == "part" {
+			return f[0], nil
+		}
+	}
+	return "", fmt.Errorf("no partition appeared on %s", disk)
+}
+
+// luksLayer encrypts each device with LUKS2 and opens it as hz-<pool>[-<i>]. The passphrase
+// always unlocks it; with AutoUnlock a random key file is added as a second key slot and
+// /etc/crypttab opens the devices at boot.
+func luksLayer(ctx context.Context, tx *engine.Tx, req PoolRequest, out *Pool, devs []string) error {
+	pass := []byte(req.Passphrase)
+	var keyfile string
+	if req.AutoUnlock {
+		k := make([]byte, 64)
+		if _, err := rand.Read(k); err != nil {
+			return err
+		}
+		if err := writeKey(tx, req.Name, []byte(hex.EncodeToString(k))); err != nil {
+			return err
+		}
+		keyfile = KeyDir + "/" + req.Name + ".key"
+	}
+	for i, dev := range devs {
+		mapper := "hz-" + req.Name
+		if len(devs) > 1 {
+			mapper = fmt.Sprintf("hz-%s-%d", req.Name, i)
+		}
+		if err := tx.Undoable("encrypt "+dev, []string{"cryptsetup", "erase", "--batch-mode", dev}, true); err != nil {
+			return err
+		}
+		if _, err := tx.RunCmd(ctx, sysrun.Cmd{Argv: []string{"cryptsetup", "luksFormat", "--batch-mode", "--type", "luks2", "--key-file=-", dev}, Stdin: pass, Secret: true}); err != nil {
+			return err
+		}
+		if keyfile != "" {
+			if _, err := tx.RunCmd(ctx, sysrun.Cmd{Argv: []string{"cryptsetup", "luksAddKey", "--batch-mode", "--key-file=-", dev, tx.Path(keyfile)}, Stdin: pass, Secret: true}); err != nil {
+				return err
+			}
+		}
+		if err := tx.Undoable("open "+mapper, []string{"cryptsetup", "close", mapper}, true); err != nil {
+			return err
+		}
+		if _, err := tx.RunCmd(ctx, sysrun.Cmd{Argv: []string{"cryptsetup", "open", "--key-file=-", dev, mapper}, Stdin: pass, Secret: true}); err != nil {
+			return err
+		}
+		uuid, err := tx.Run(ctx, "cryptsetup", "luksUUID", dev)
+		if err != nil {
+			return err
+		}
+		line := fmt.Sprintf("%s UUID=%s none luks,noauto", mapper, strings.TrimSpace(uuid))
+		if keyfile != "" {
+			line = fmt.Sprintf("%s UUID=%s %s luks,nofail", mapper, strings.TrimSpace(uuid), keyfile)
+		}
+		if err := tx.EnsureLine("/etc/crypttab", line, ""); err != nil {
+			return err
+		}
+		out.Mappers = append(out.Mappers, mapper)
+	}
+	return nil
+}
+
+func btrfsMeta(layout string) string {
+	switch layout {
+	case "single":
+		return "dup"
+	case "raid5", "raid6":
+		// Btrfs documentation: keep metadata on raid1/raid1c3 when data uses raid5/6.
+		if layout == "raid6" {
+			return "raid1c3"
+		}
+		return "raid1"
+	case "raid0":
+		return "raid1"
+	}
+	return layout
+}
+
+func btrfsCreate(ctx context.Context, tx *engine.Tx, req PoolRequest, disks []Disk, out *Pool) error {
+	var devs []string
+	if len(out.Mappers) > 0 {
+		for _, m := range out.Mappers {
+			devs = append(devs, "/dev/mapper/"+m)
+		}
+	} else {
+		for _, d := range disks {
+			devs = append(devs, d.DevPath())
+		}
+	}
+	meta := btrfsMeta(req.Layout)
+	if len(devs) == 1 && meta != "dup" {
+		meta = "dup"
+	}
+	argv := append([]string{"mkfs.btrfs", "-q", "-f", "-L", req.Name, "-d", req.Layout, "-m", meta}, devs...)
+	undo := [][]string{}
+	for _, d := range devs {
+		undo = append(undo, []string{"wipefs", "--all", "--force", d})
+	}
+	if err := tx.ExecUndoMany(ctx, "create Btrfs file system "+req.Name, argv, undo, true); err != nil {
+		return err
+	}
+	_, _ = tx.Run(ctx, "btrfs", "device", "scan")
+	_, _ = tx.Run(ctx, "udevadm", "settle")
+	uuid, err := tx.Run(ctx, "blkid", "-s", "UUID", "-o", "value", devs[0])
+	if err != nil {
+		return err
+	}
+	out.FS = "btrfs"
+	out.Device = "UUID=" + strings.TrimSpace(uuid)
+	return nil
+}
+
+func lvmCreate(ctx context.Context, tx *engine.Tx, req PoolRequest, disks []Disk, out *Pool) error {
+	var devs []string
+	if len(out.Mappers) > 0 {
+		for _, m := range out.Mappers {
+			devs = append(devs, "/dev/mapper/"+m)
+		}
+	} else {
+		for _, d := range disks {
+			devs = append(devs, d.DevPath())
+		}
+	}
+	undo := [][]string{{"vgremove", "-f", req.Name}}
+	for _, d := range devs {
+		undo = append(undo, []string{"pvremove", "-ff", "-y", d})
+	}
+	if err := tx.ExecUndoMany(ctx, "create volume group "+req.Name, append([]string{"vgcreate", "-y", req.Name}, devs...), undo, true); err != nil {
+		return err
+	}
+	// The thin pool keeps 5% free for its metadata to grow and for snapshots of it.
+	if _, err := tx.Run(ctx, "lvcreate", "-y", "--type", "thin-pool", "-l", "95%FREE", "-n", "thinpool", req.Name); err != nil {
+		return err
+	}
+	out.Device = req.Name
+	out.Mountpoint = ""
+	return nil
+}
+
+func mountPool(ctx context.Context, tx *engine.Tx, out *Pool) error {
+	what := out.Device
+	if strings.HasPrefix(what, "UUID=") {
+		what = "/dev/disk/by-uuid/" + strings.TrimPrefix(what, "UUID=")
+	} else if !strings.HasPrefix(what, "/dev/mapper/") {
+		// Mount by file system UUID: /dev/md/x and partition names can change, UUIDs do not.
+		uuid, err := tx.Run(ctx, "blkid", "-s", "UUID", "-o", "value", what)
+		if err == nil && strings.TrimSpace(uuid) != "" {
+			what = "/dev/disk/by-uuid/" + strings.TrimSpace(uuid)
+		}
+	}
+	opts := "defaults,noatime"
+	if out.FS == "btrfs" {
+		opts = "defaults,noatime,compress=zstd:1"
+	}
+	var requires []string
+	for _, m := range out.Mappers {
+		if out.AutoUnlock {
+			requires = append(requires, "systemd-cryptsetup@"+escapeInstance(m)+".service")
+		}
+	}
+	if err := tx.Mkdir(out.Mountpoint, 0o755); err != nil {
+		return err
+	}
+	unit := UnitName(out.Mountpoint, "mount")
+	if err := tx.WriteFile("/etc/systemd/system/"+unit, []byte(MountUnit("Haznedar pool "+out.Name, what, out.Mountpoint, out.FS, opts, requires)), engine.FileOpts{Unit: true}); err != nil {
+		return err
+	}
+	return tx.EnableUnit(ctx, unit)
+}
+
+// escapeInstance escapes a string for use as a systemd unit instance name.
+func escapeInstance(s string) string {
+	u := UnitName("/"+s, "x")
+	return strings.TrimSuffix(u, ".x")
+}
+
+func verifyPool(ctx context.Context, tx *engine.Tx, out *Pool) error {
+	r := tx.Host().Runner
+	switch out.Type {
+	case TypeZFS:
+		h, err := sysrun.Run(ctx, r, "zpool", "list", "-H", "-o", "health", out.Name)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(h) != "ONLINE" {
+			return fmt.Errorf("pool %s is %s", out.Name, strings.TrimSpace(h))
+		}
+	case TypeLVM:
+		_, err := sysrun.Run(ctx, r, "vgs", out.Name)
+		return err
+	}
+	if out.Mountpoint == "" {
+		return nil
+	}
+	if _, err := sysrun.Run(ctx, r, "findmnt", "-n", out.Mountpoint); err != nil {
+		return fmt.Errorf("%s is not mounted", out.Mountpoint)
+	}
+	probe := filepath.Join(tx.Path(out.Mountpoint), ".haznedar-probe")
+	if err := os.WriteFile(probe, []byte("ok"), 0o600); err != nil {
+		return fmt.Errorf("%s is not writable: %w", out.Mountpoint, err)
+	}
+	return os.Remove(probe)
+}

@@ -23,7 +23,7 @@ type Tx struct {
 	e          *Engine
 	id         string
 	owner      string
-	notes      []string
+	notes      *[]string
 	aptUpdated bool
 }
 
@@ -44,7 +44,15 @@ func (e *Engine) path(p string) string {
 }
 
 // Note adds a sentence the user should read after the plan finishes.
-func (t *Tx) Note(format string, a ...any) { t.notes = append(t.notes, fmt.Sprintf(format, a...)) }
+func (t *Tx) Note(format string, a ...any) { *t.notes = append(*t.notes, fmt.Sprintf(format, a...)) }
+
+// As returns a view of the transaction that records changes under another owner (a share's
+// SMB part is "share:x/smb"), so they can later be removed on their own.
+func (t *Tx) As(owner string) *Tx {
+	c := *t
+	c.owner = owner
+	return &c
+}
 
 func (t *Tx) record(r Record) (Record, error) {
 	r.Tx = t.id
@@ -83,6 +91,7 @@ type fileData struct {
 	Hash    string   `json:"hash"`             // sha256 of what Haznedar wrote
 	Reload  []string `json:"reload,omitempty"` // services to reload after undoing
 	Owner   [2]int   `json:"owner,omitempty"`  // previous uid, gid
+	Unit    bool     `json:"unit,omitempty"`
 }
 
 // FileOpts tune WriteFile.
@@ -90,6 +99,11 @@ type FileOpts struct {
 	Mode fs.FileMode
 	// Reload names services that read this file; they are reloaded when the change is undone.
 	Reload []string
+	// Keep marks a file that protects user data (an encryption key): uninstall leaves it.
+	Keep bool
+	// Unit marks a systemd unit file: the service manager reloads its configuration after
+	// the file is written and after it is removed again.
+	Unit bool
 }
 
 // WriteFile replaces path with data. The previous content (or the fact that there was no
@@ -110,7 +124,7 @@ func (t *Tx) writeFile(path string, data []byte, o FileOpts, key string) error {
 		o.Mode = 0o644
 	}
 	real := t.Path(path)
-	d := fileData{Path: path, Hash: sum(data), Reload: o.Reload}
+	d := fileData{Path: path, Hash: sum(data), Reload: o.Reload, Unit: o.Unit}
 	old, err := os.ReadFile(real)
 	switch {
 	case err == nil:
@@ -128,7 +142,7 @@ func (t *Tx) writeFile(path string, data []byte, o FileOpts, key string) error {
 	default:
 		return err
 	}
-	r := Record{Kind: KindFile, Title: "write " + path, Data: encode(d), Pending: true}
+	r := Record{Kind: KindFile, Title: "write " + path, Data: encode(d), Pending: true, Keep: o.Keep}
 	if key != "" {
 		r.Owner, r.Key = "shared:"+key, key
 	}
@@ -144,6 +158,11 @@ func (t *Tx) writeFile(path string, data []byte, o FileOpts, key string) error {
 	}
 	if d.Existed {
 		chownLike(real, d.Owner)
+	}
+	if o.Unit {
+		if err := t.e.Host.Services.DaemonReload(context.Background()); err != nil {
+			return err
+		}
 	}
 	return t.done(rec)
 }
@@ -267,9 +286,13 @@ func (t *Tx) mkdirParents(dir string) error {
 }
 
 type pkgData struct {
-	Logical string   `json:"logical"`
-	Names   []string `json:"names"`            // every package the install added, dependencies included
-	Before  []string `json:"before,omitempty"` // while pending: the requested names, for crash recovery
+	Logical string `json:"logical"`
+	// System accounts the packages' install scripts created (Debian policy keeps them on
+	// purge; Haznedar removes them with the packages so the system is as it was).
+	Users  []string `json:"users,omitempty"`
+	Groups []string `json:"groups,omitempty"`
+	Names  []string `json:"names"`            // every package the install added, dependencies included
+	Before []string `json:"before,omitempty"` // while pending: the requested names, for crash recovery
 }
 
 // NeedPackages makes sure the logical packages are installed. A package that was already
@@ -317,6 +340,7 @@ func (t *Tx) installPkg(ctx context.Context, key, logical string, names []string
 	if len(missing) == 0 {
 		return nil
 	}
+	usersBefore, groupsBefore := accountNames(t.Path("/etc/passwd")), accountNames(t.Path("/etc/group"))
 	rec, err := t.record(Record{Kind: KindPkg, Owner: "shared:" + key, Key: key, Title: "install " + strings.Join(missing, " "),
 		Data: encode(pkgData{Logical: logical, Before: missing}), Pending: true})
 	if err != nil {
@@ -330,12 +354,29 @@ func (t *Tx) installPkg(ctx context.Context, key, logical string, names []string
 		return err
 	}
 	added := platform.Diff(before, after)
-	rec.Data = encode(pkgData{Logical: logical, Names: added})
+	rec.Data = encode(pkgData{Logical: logical, Names: added,
+		Users:  platform.Diff(usersBefore, accountNames(t.Path("/etc/passwd"))),
+		Groups: platform.Diff(groupsBefore, accountNames(t.Path("/etc/group")))})
 	rec.Title = "install " + strings.Join(missing, " ")
 	if len(added) > len(missing) {
 		rec.Title += fmt.Sprintf(" (+%d dependencies)", len(added)-len(missing))
 	}
 	return t.done(rec)
+}
+
+// accountNames reads the first column of /etc/passwd or /etc/group.
+func accountNames(path string) map[string]bool {
+	out := map[string]bool{}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return out
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if n, _, ok := strings.Cut(l, ":"); ok && n != "" && !strings.HasPrefix(n, "#") {
+			out[n] = true
+		}
+	}
+	return out
 }
 
 type serviceData struct {
@@ -380,6 +421,25 @@ func (t *Tx) NeedService(ctx context.Context, name string) error {
 		return t.e.Host.Services.Start(ctx, name)
 	}
 	return nil
+}
+
+// EnableUnit enables and starts a unit that one of this owner's own files defines (a mount
+// unit, a timer). Unlike NeedService it is not shared: it belongs to the owner and, being
+// recorded after the unit file, is stopped before the file is removed.
+func (t *Tx) EnableUnit(ctx context.Context, name string) error {
+	sm := t.e.Host.Services
+	st, err := sm.State(ctx, name)
+	if err != nil {
+		return err
+	}
+	rec, err := t.record(Record{Kind: KindService, Title: "enable and start " + name, Data: encode(serviceData{Name: name, Before: st}), Pending: true})
+	if err != nil {
+		return err
+	}
+	if err := sm.Enable(ctx, name, true); err != nil {
+		return err
+	}
+	return t.done(rec)
 }
 
 // Reload reloads (or restarts) a running service after a configuration change. Nothing is
@@ -430,8 +490,9 @@ func (t *Tx) NeedPorts(ctx context.Context, ports ...platform.Port) error {
 }
 
 type execData struct {
-	Do   []string `json:"do"`
-	Undo []string `json:"undo"`
+	Do   []string   `json:"do"`
+	Undo []string   `json:"undo"`
+	Then [][]string `json:"then,omitempty"` // more undo commands, run in order after Undo
 	// IgnoreUndoFailure: the undo is best effort (the object may already be gone).
 	IgnoreUndoFailure bool `json:"ignoreUndoFailure,omitempty"`
 }
@@ -448,6 +509,26 @@ func (t *Tx) Exec(ctx context.Context, title string, do, undo []string, keep boo
 		// The command failed: whether it changed anything is unknown, so the undo stays
 		// recorded but must tolerate failure.
 		rec.Data = encode(execData{Do: do, Undo: undo, IgnoreUndoFailure: true})
+		_ = t.e.Ledger.update(rec)
+		return err
+	}
+	return t.done(rec)
+}
+
+// ExecUndoMany is Exec with several undo commands, run in order (stop an array, then clear
+// the RAID superblock on each member).
+func (t *Tx) ExecUndoMany(ctx context.Context, title string, do []string, undo [][]string, keep bool) error {
+	d := execData{Do: do}
+	if len(undo) > 0 {
+		d.Undo, d.Then = undo[0], undo[1:]
+	}
+	rec, err := t.record(Record{Kind: KindExec, Title: title, Data: encode(d), Pending: true, Keep: keep})
+	if err != nil {
+		return err
+	}
+	if _, err := sysrun.Run(ctx, t.e.Host.Runner, do...); err != nil {
+		d.IgnoreUndoFailure = true
+		rec.Data = encode(d)
 		_ = t.e.Ledger.update(rec)
 		return err
 	}

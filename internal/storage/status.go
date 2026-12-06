@@ -1,0 +1,283 @@
+package storage
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+
+	"github.com/onurbaydas/haznedar/internal/sysrun"
+)
+
+// PoolStatus is a pool's live state.
+type PoolStatus struct {
+	Pool
+	Health   string   `json:"health"` // online, degraded, faulted, locked, unavailable
+	Size     int64    `json:"size"`
+	Used     int64    `json:"used"`
+	Free     int64    `json:"free"`
+	Members  []Member `json:"members"`
+	Activity string   `json:"activity,omitempty"` // "resync 42%", "scrub in progress", …
+	Problems []string `json:"problems,omitempty"`
+	Detail   string   `json:"detail,omitempty"` // raw status text for experts
+}
+
+// Member is a disk in a pool.
+type Member struct {
+	Path  string `json:"path"`
+	State string `json:"state"` // online, faulted, removed, spare, rebuilding …
+}
+
+// Status reads the live state of p.
+func Status(ctx context.Context, r sysrun.Runner, p Pool) PoolStatus {
+	s := PoolStatus{Pool: p, Health: "online"}
+	switch p.Type {
+	case TypeZFS:
+		zfsStatus(ctx, r, &s)
+	case TypeMD:
+		mdStatus(ctx, r, &s)
+	case TypeBtrfs:
+		btrfsStatus(ctx, r, &s)
+	case TypeLVM:
+		lvmStatus(ctx, r, &s)
+	}
+	if p.Mountpoint != "" && p.Type != TypeLVM && s.Health != "locked" {
+		if _, err := sysrun.Run(ctx, r, "findmnt", "-n", p.Mountpoint); err != nil {
+			if s.Health == "online" {
+				s.Health = "unavailable"
+			}
+			s.Problems = append(s.Problems, p.Mountpoint+" is not mounted")
+		} else if p.Type != TypeZFS && p.Type != TypeBtrfs || s.Size == 0 {
+			var st syscall.Statfs_t
+			if syscall.Statfs(p.Mountpoint, &st) == nil {
+				s.Size = int64(st.Blocks) * st.Bsize
+				s.Free = int64(st.Bavail) * st.Bsize
+				s.Used = s.Size - int64(st.Bfree)*st.Bsize
+			}
+		}
+	}
+	if p.Type == TypeSingle {
+		for _, d := range p.Disks {
+			s.Members = append(s.Members, Member{Path: d, State: "online"})
+		}
+	}
+	return s
+}
+
+func zfsStatus(ctx context.Context, r sysrun.Runner, s *PoolStatus) {
+	out, err := sysrun.Run(ctx, r, "zpool", "list", "-Hp", "-o", "size,alloc,free,health", s.Name)
+	if err != nil {
+		s.Health = "unavailable"
+		s.Problems = append(s.Problems, "the pool is not imported")
+		return
+	}
+	f := strings.Fields(out)
+	if len(f) == 4 {
+		s.Size, _ = strconv.ParseInt(f[0], 10, 64)
+		s.Used, _ = strconv.ParseInt(f[1], 10, 64)
+		s.Free, _ = strconv.ParseInt(f[2], 10, 64)
+		s.Health = strings.ToLower(f[3])
+	}
+	// Usable space of the root dataset (after parity) is what people care about.
+	if o, err := sysrun.Run(ctx, r, "zfs", "get", "-Hp", "-o", "value", "used,available", s.Name); err == nil {
+		v := strings.Fields(o)
+		if len(v) == 2 {
+			u, _ := strconv.ParseInt(v[0], 10, 64)
+			a, _ := strconv.ParseInt(v[1], 10, 64)
+			s.Used, s.Free, s.Size = u, a, u+a
+		}
+	}
+	if o, err := sysrun.Run(ctx, r, "zfs", "get", "-H", "-o", "value", "keystatus", s.Name); err == nil && strings.TrimSpace(o) == "unavailable" {
+		s.Health = "locked"
+	}
+	st, _ := sysrun.Run(ctx, r, "zpool", "status", "-P", s.Name)
+	s.Detail = st
+	s.Members, s.Activity, s.Problems = parseZpoolStatus(st, s.Problems)
+}
+
+// parseZpoolStatus reads the device table, scan line and error summary of `zpool status -P`.
+func parseZpoolStatus(st string, problems []string) ([]Member, string, []string) {
+	var members []Member
+	var activity string
+	inConfig := false
+	for _, l := range strings.Split(st, "\n") {
+		t := strings.TrimSpace(l)
+		switch {
+		case strings.HasPrefix(t, "scan:"):
+			if strings.Contains(t, "in progress") {
+				activity = strings.TrimSpace(strings.TrimPrefix(t, "scan:"))
+			}
+		case strings.HasPrefix(t, "errors:"):
+			if !strings.Contains(t, "No known data errors") {
+				problems = append(problems, "data errors: "+strings.TrimSpace(strings.TrimPrefix(t, "errors:")))
+			}
+		case strings.HasPrefix(t, "NAME") && strings.Contains(t, "STATE"):
+			inConfig = true
+		case inConfig && t == "":
+			inConfig = false
+		case inConfig:
+			f := strings.Fields(t)
+			if len(f) >= 2 && strings.HasPrefix(f[0], "/") {
+				m := Member{Path: f[0], State: strings.ToLower(f[1])}
+				if len(f) >= 5 && (f[2] != "0" || f[3] != "0" || f[4] != "0") {
+					problems = append(problems, fmt.Sprintf("%s has errors (read %s, write %s, checksum %s)", filepath.Base(f[0]), f[2], f[3], f[4]))
+				}
+				members = append(members, m)
+			}
+		}
+	}
+	return members, activity, problems
+}
+
+func readSys(p string) string {
+	b, _ := os.ReadFile(p)
+	return strings.TrimSpace(string(b))
+}
+
+// MDDevice is the device path of an array: its UUID link, or its name for arrays adopted
+// without one.
+func MDDevice(p Pool) string {
+	if p.Array != "" {
+		return p.Array
+	}
+	return "/dev/md/" + p.Name
+}
+
+func mdStatus(ctx context.Context, r sysrun.Runner, s *PoolStatus) {
+	dev, err := filepath.EvalSymlinks(MDDevice(s.Pool))
+	if err != nil {
+		s.Health = "unavailable"
+		s.Problems = append(s.Problems, "the array is not assembled")
+		return
+	}
+	k := filepath.Base(dev)
+	sys := "/sys/block/" + k + "/md/"
+	action := readSys(sys + "sync_action")
+	if n, _ := strconv.Atoi(readSys(sys + "degraded")); n > 0 {
+		if action == "recover" {
+			// A new RAID 5/6 is built by "recovering" onto its last disk; after a disk swap it
+			// is the same operation. Either way the array is rebuilding, not missing a disk.
+			s.Health = "rebuilding"
+		} else {
+			s.Health = "degraded"
+			s.Problems = append(s.Problems, fmt.Sprintf("%d disk(s) missing from the array", n))
+		}
+	}
+	if a := action; a != "" && a != "idle" {
+		done := readSys(sys + "sync_completed")
+		if x, y, ok := strings.Cut(done, " / "); ok {
+			xs, _ := strconv.ParseFloat(x, 64)
+			ys, _ := strconv.ParseFloat(y, 64)
+			if ys > 0 {
+				done = fmt.Sprintf("%.0f%%", 100*xs/ys)
+			}
+		}
+		s.Activity = a + " " + done
+	}
+	entries, _ := os.ReadDir(sys)
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), "dev-") {
+			continue
+		}
+		state := readSys(sys + e.Name() + "/state")
+		st := "online"
+		switch {
+		case strings.Contains(state, "faulty"):
+			st = "faulted"
+			s.Problems = append(s.Problems, strings.TrimPrefix(e.Name(), "dev-")+" has failed")
+		case strings.Contains(state, "spare"):
+			st = "spare"
+		case !strings.Contains(state, "in_sync"):
+			st = "rebuilding"
+		}
+		s.Members = append(s.Members, Member{Path: "/dev/" + strings.TrimPrefix(e.Name(), "dev-"), State: st})
+	}
+	if mm := readSys(sys + "mismatch_cnt"); mm != "" && mm != "0" && s.Activity == "" {
+		s.Problems = append(s.Problems, "the last check found "+mm+" mismatched sectors")
+	}
+	s.Detail, _ = sysrun.Run(ctx, r, "mdadm", "--detail", dev)
+}
+
+func btrfsStatus(ctx context.Context, r sysrun.Runner, s *PoolStatus) {
+	if s.Mountpoint == "" {
+		return
+	}
+	out, err := sysrun.Run(ctx, r, "btrfs", "filesystem", "show", "--raw", s.Mountpoint)
+	if err != nil {
+		s.Health = "unavailable"
+		return
+	}
+	s.Detail = out
+	for _, l := range strings.Split(out, "\n") {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "devid") {
+			f := strings.Fields(t)
+			s.Members = append(s.Members, Member{Path: f[len(f)-1], State: "online"})
+		}
+		if strings.Contains(t, "missing") {
+			s.Health = "degraded"
+			s.Problems = append(s.Problems, "a disk is missing")
+		}
+	}
+	if st, err := sysrun.Run(ctx, r, "btrfs", "device", "stats", s.Mountpoint); err == nil {
+		for _, l := range strings.Split(st, "\n") {
+			f := strings.Fields(l)
+			if len(f) == 2 && f[1] != "0" {
+				s.Problems = append(s.Problems, "device error counter "+f[0]+" = "+f[1])
+				if s.Health == "online" {
+					s.Health = "degraded"
+				}
+			}
+		}
+	}
+	if u, err := sysrun.Run(ctx, r, "btrfs", "filesystem", "usage", "-b", s.Mountpoint); err == nil {
+		for _, l := range strings.Split(u, "\n") {
+			k, v, ok := strings.Cut(strings.TrimSpace(l), ":")
+			if !ok {
+				continue
+			}
+			n, _ := strconv.ParseInt(strings.Fields(v + " 0")[0], 10, 64)
+			switch k {
+			case "Free (estimated)":
+				s.Free = n
+			case "Used":
+				s.Used = n
+			}
+		}
+		s.Size = s.Used + s.Free
+	}
+}
+
+func lvmStatus(ctx context.Context, r sysrun.Runner, s *PoolStatus) {
+	out, err := sysrun.Run(ctx, r, "lvs", "--noheadings", "--units", "b", "--nosuffix", "-o", "lv_size,data_percent", s.Name+"/thinpool")
+	if err != nil {
+		s.Health = "unavailable"
+		return
+	}
+	f := strings.Fields(out)
+	if len(f) == 2 {
+		s.Size, _ = strconv.ParseInt(f[0], 10, 64)
+		pct, _ := strconv.ParseFloat(strings.ReplaceAll(f[1], ",", "."), 64)
+		s.Used = int64(float64(s.Size) * pct / 100)
+		s.Free = s.Size - s.Used
+		if pct > 90 {
+			s.Problems = append(s.Problems, fmt.Sprintf("the thin pool is %.0f%% full: volumes stop accepting writes when it fills", pct))
+		}
+	}
+	if pv, err := sysrun.Run(ctx, r, "pvs", "--noheadings", "-o", "pv_name,pv_missing", "-S", "vg_name="+s.Name); err == nil {
+		for _, l := range strings.Split(pv, "\n") {
+			f := strings.Fields(l)
+			if len(f) >= 1 {
+				st := "online"
+				if len(f) == 2 && f[1] == "missing" {
+					st = "missing"
+					s.Health = "degraded"
+				}
+				s.Members = append(s.Members, Member{Path: f[0], State: st})
+			}
+		}
+	}
+}

@@ -51,7 +51,9 @@ func (f *fakePkgs) Remove(_ context.Context, names []string) error {
 	return nil
 }
 
-type fakeSvcs struct{ st map[string]platform.ServiceState }
+type fakeSvcs struct {
+	st map[string]platform.ServiceState
+}
 
 func (f *fakeSvcs) Name() string { return "fake" }
 func (f *fakeSvcs) State(_ context.Context, n string) (platform.ServiceState, error) {
@@ -87,13 +89,14 @@ func (f *fakeSvcs) Start(_ context.Context, n string) error {
 	return nil
 }
 func (f *fakeSvcs) DaemonReload(context.Context) error { return nil }
+func (f *fakeSvcs) StopOrphans(context.Context) error  { return nil }
 
 type fakeFW struct{ open map[platform.Port]bool }
 
-func (f *fakeFW) Name() string { return "fakefw" }
+func (f *fakeFW) Name() string                                            { return "fakefw" }
 func (f *fakeFW) IsOpen(_ context.Context, p platform.Port) (bool, error) { return f.open[p], nil }
-func (f *fakeFW) Open(_ context.Context, p platform.Port) error            { f.open[p] = true; return nil }
-func (f *fakeFW) Close(_ context.Context, p platform.Port) error           { delete(f.open, p); return nil }
+func (f *fakeFW) Open(_ context.Context, p platform.Port) error           { f.open[p] = true; return nil }
+func (f *fakeFW) Close(_ context.Context, p platform.Port) error          { delete(f.open, p); return nil }
 
 type world struct {
 	e    *Engine
@@ -307,7 +310,7 @@ func TestRecoverRollsBackInterruptedTransaction(t *testing.T) {
 	before := w.snapshot()
 	// Simulate a crash: a transaction starts, changes a file, and never ends.
 	id, _ := w.e.Ledger.beginTx("crashy", "share:x")
-	tx := &Tx{e: w.e, id: id, owner: "share:x"}
+	tx := &Tx{e: w.e, id: id, owner: "share:x", notes: new([]string)}
 	if err := tx.WriteFile("/etc/samba/smb.conf", []byte("broken"), FileOpts{}); err != nil {
 		t.Fatal(err)
 	}

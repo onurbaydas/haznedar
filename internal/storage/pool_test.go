@@ -1,0 +1,63 @@
+package storage
+
+import "testing"
+
+func TestValidate(t *testing.T) {
+	ok := PoolRequest{Name: "tank", Type: TypeZFS, Layout: "mirror", Disks: []string{"a", "b"}}
+	if err := ok.Validate(nil); err != nil {
+		t.Fatal(err)
+	}
+	if ok.Mountpoint != "/srv/haznedar/tank" {
+		t.Fatal(ok.Mountpoint)
+	}
+	bad := []PoolRequest{
+		{Name: "Tank", Type: TypeZFS, Layout: "mirror", Disks: []string{"a", "b"}},
+		{Name: "mirror", Type: TypeZFS, Layout: "mirror", Disks: []string{"a", "b"}},
+		{Name: "tank", Type: TypeZFS, Layout: "raidz2", Disks: []string{"a", "b", "c"}},
+		{Name: "tank", Type: TypeMD, Layout: "raid10", Disks: []string{"a", "b", "c", "d", "e"}},
+		{Name: "tank", Type: TypeSingle, Layout: "single", Disks: []string{"a"}, Mountpoint: "/etc"},
+		{Name: "tank", Type: TypeSingle, Layout: "single", Disks: []string{"a"}, Encrypt: true, Passphrase: "short"},
+		{Name: "tank", Type: TypeMD, Layout: "raid1", Disks: []string{"a", "b"}, FS: "ntfs"},
+	}
+	for i, r := range bad {
+		if err := r.Validate(nil); err == nil {
+			t.Errorf("case %d accepted: %+v", i, r)
+		}
+	}
+	dup := PoolRequest{Name: "tank", Type: TypeZFS, Layout: "stripe", Disks: []string{"a"}}
+	if dup.Validate([]string{"tank"}) == nil {
+		t.Fatal("duplicate name accepted")
+	}
+}
+
+func TestRecommend(t *testing.T) {
+	cases := []struct {
+		n      int
+		c      Capabilities
+		typ, l string
+	}{
+		{2, Capabilities{ZFS: true}, TypeZFS, "mirror"},
+		{4, Capabilities{ZFS: true}, TypeZFS, "raidz1"},
+		{6, Capabilities{ZFS: true}, TypeZFS, "raidz2"},
+		{2, Capabilities{Btrfs: true, MD: true}, TypeBtrfs, "raid1"},
+		{1, Capabilities{MD: true}, TypeSingle, "single"},
+		{2, Capabilities{MD: true}, TypeMD, "raid1"},
+		{4, Capabilities{MD: true}, TypeMD, "raid5"},
+		{6, Capabilities{MD: true}, TypeMD, "raid6"},
+	}
+	for _, c := range cases {
+		r := Recommend(PoolRequest{Disks: make([]string, c.n)}, c.c, 4<<40)
+		if r.Type != c.typ || r.Layout != c.l {
+			t.Errorf("%d disks %+v: %s/%s, want %s/%s", c.n, c.c, r.Type, r.Layout, c.typ, c.l)
+		}
+		if err := r.Validate(nil); err != nil {
+			t.Errorf("recommendation invalid: %v", err)
+		}
+	}
+}
+
+func TestUsable(t *testing.T) {
+	if Usable(TypeZFS, "raidz2", 6, 10) != 40 || Usable(TypeBtrfs, "raid1", 3, 10) != 15 || Usable(TypeMD, "raid1", 3, 10) != 10 {
+		t.Fatal("capacity math")
+	}
+}

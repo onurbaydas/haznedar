@@ -41,6 +41,7 @@ const (
 	PkgExfat       Pkg = "exfatprogs"
 	PkgNtfs        Pkg = "ntfs-3g"
 	PkgMsmtp       Pkg = "msmtp"
+	PkgSemanage    Pkg = "semanage"
 )
 
 // PkgSpec says how a logical package is installed on a family.
@@ -122,6 +123,11 @@ var pkgTable = map[Pkg]map[Family]PkgSpec{
 		Fedora: {Names: []string{"nut", "nut-client"}}, SUSE: {Names: []string{"nut"}}, Arch: {Names: []string{"nut"}}, Alpine: {Names: []string{"nut"}},
 	},
 	PkgQuota: same("quota"),
+	PkgSemanage: {
+		RHEL: {Names: []string{"policycoreutils-python-utils"}}, Fedora: {Names: []string{"policycoreutils-python-utils"}},
+		SUSE:   {Names: []string{"policycoreutils-python-utils"}},
+		Debian: {Names: []string{"policycoreutils-python-utils"}}, Arch: {Note: "SELinux is not used on Arch"},
+	},
 	PkgAvahi: {
 		Debian: {Names: []string{"avahi-daemon"}}, RHEL: {Names: []string{"avahi"}}, Fedora: {Names: []string{"avahi"}},
 		SUSE: {Names: []string{"avahi"}}, Arch: {Names: []string{"avahi"}}, Alpine: {Names: []string{"avahi"}},

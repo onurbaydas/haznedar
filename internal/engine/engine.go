@@ -92,7 +92,7 @@ func (e *Engine) Apply(ctx context.Context, p Plan, emit func(Event)) Result {
 	if err != nil {
 		return Result{Error: "could not write the ledger: " + err.Error()}
 	}
-	tx := &Tx{e: e, id: txID, owner: p.Owner}
+	tx := &Tx{e: e, id: txID, owner: p.Owner, notes: new([]string)}
 	for i, s := range p.Steps {
 		emit(Event{Time: time.Now(), Step: i + 1, Total: total, Title: s.Title, Status: StepRunning})
 		err := ctx.Err()
@@ -113,7 +113,7 @@ func (e *Engine) Apply(ctx context.Context, p Plan, emit func(Event)) Result {
 				msg = "Some changes could not be undone; see the details."
 			}
 			emit(Event{Time: time.Now(), Total: total, Title: p.Title, Status: PlanFailed, Message: msg})
-			return Result{FailedStep: s.Title, Error: err.Error(), RollbackErrors: rb, Notes: tx.notes}
+			return Result{FailedStep: s.Title, Error: err.Error(), RollbackErrors: rb, Notes: *tx.notes}
 		}
 		emit(Event{Time: time.Now(), Step: i + 1, Total: total, Title: s.Title, Status: StepDone})
 	}
@@ -121,7 +121,7 @@ func (e *Engine) Apply(ctx context.Context, p Plan, emit func(Event)) Result {
 		return Result{Error: "the changes were made but the ledger could not be saved: " + err.Error()}
 	}
 	emit(Event{Time: time.Now(), Total: total, Title: p.Title, Status: PlanDone})
-	return Result{OK: true, Notes: tx.notes}
+	return Result{OK: true, Notes: *tx.notes}
 }
 
 func safeDo(ctx context.Context, s Step, tx *Tx) (err error) {
@@ -245,4 +245,35 @@ func Describe(p Plan) []map[string]string {
 		out = append(out, map[string]string{"title": s.Title, "detail": strings.TrimSpace(s.Detail)})
 	}
 	return out
+}
+
+// RemoveOwner undoes the records of another owner from inside this transaction (deleting a
+// share undoes the share's own changes as one step of the deletion plan). Undone records are
+// gone: put such steps last in a plan, after everything that can fail.
+func (t *Tx) RemoveOwner(ctx context.Context, owner string) error {
+	e := t.e
+	recs := e.Ledger.Records(func(r Record) bool { return r.Owner == owner })
+	errs := e.undoAll(ctx, recs, false)
+	for _, r := range e.Ledger.Records(func(r Record) bool { return r.Owner == owner && r.Keep }) {
+		_ = e.Ledger.remove(r.ID)
+	}
+	errs = append(errs, e.gcLocked(ctx, false)...)
+	if len(errs) > 0 {
+		return errors.New(strings.Join(errs, "; "))
+	}
+	return nil
+}
+
+// ForgetOwner drops another owner's records without undoing them (a share deleted while its
+// folder and files are kept). Shared resources it needed are released.
+func (t *Tx) ForgetOwner(ctx context.Context, owner string) error {
+	for _, r := range t.e.Ledger.Records(func(r Record) bool { return r.Owner == owner }) {
+		if err := t.e.Ledger.remove(r.ID); err != nil {
+			return err
+		}
+	}
+	if errs := t.e.gcLocked(ctx, false); len(errs) > 0 {
+		return errors.New(strings.Join(errs, "; "))
+	}
+	return nil
 }

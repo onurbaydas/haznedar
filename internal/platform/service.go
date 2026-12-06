@@ -68,6 +68,9 @@ type ServiceManager interface {
 	Stop(ctx context.Context, name string) error
 	Start(ctx context.Context, name string) error
 	DaemonReload(ctx context.Context) error
+	// StopOrphans stops running units whose unit file no longer exists (a package removal
+	// took it away without stopping it, as Debian's mdadm does with mdmonitor).
+	StopOrphans(ctx context.Context) error
 }
 
 // NewServiceManager picks systemd when it is PID 1, OpenRC otherwise.
@@ -142,6 +145,21 @@ func (s *systemdMgr) DaemonReload(ctx context.Context) error {
 	return err
 }
 
+func (s *systemdMgr) StopOrphans(ctx context.Context) error {
+	_ = s.DaemonReload(ctx)
+	out, err := sysrun.Run(ctx, s.r, "systemctl", "list-units", "--all", "--plain", "--no-legend", "--no-pager", "--type=service,timer,socket,path")
+	if err != nil {
+		return err
+	}
+	for _, l := range lines(out) {
+		f := strings.Fields(l)
+		if len(f) >= 3 && f[1] == "not-found" && f[2] == "active" {
+			_, _ = sysrun.Run(ctx, s.r, "systemctl", "stop", "--", f[0])
+		}
+	}
+	return nil
+}
+
 type openrc struct{ r sysrun.Runner }
 
 func (*openrc) Name() string { return "openrc" }
@@ -204,6 +222,8 @@ func (o *openrc) Start(ctx context.Context, name string) error {
 }
 
 func (*openrc) DaemonReload(context.Context) error { return nil }
+
+func (*openrc) StopOrphans(context.Context) error { return nil }
 
 // ErrNoService is returned when a feature needs a service the system does not have.
 func ErrNoService(s Svc, f Family) error {
