@@ -166,6 +166,34 @@ func Recommend(r PoolRequest, c Capabilities, diskBytes int64) PoolRequest {
 	if r.Type != "" && r.Layout != "" {
 		return r
 	}
+	if r.Type != "" {
+		// A type was chosen without a layout: recommend a layout of that type only.
+		want := r.Type
+		switch want {
+		case TypeZFS:
+			c = Capabilities{ZFS: true}
+		case TypeBtrfs:
+			c = Capabilities{Btrfs: true}
+		case TypeLVM:
+			r.Layout = "linear"
+			return r
+		case TypeSingle:
+			r.Layout = "single"
+			if r.FS == "" {
+				r.FS = "ext4"
+			}
+			return r
+		default:
+			c = Capabilities{}
+		}
+		r.Type = ""
+		r = Recommend(r, c, diskBytes)
+		if want == TypeMD && r.Type == TypeSingle {
+			r.Layout = "raid1" // Validate explains that RAID needs two disks
+		}
+		r.Type = want
+		return r
+	}
 	big := diskBytes >= 8<<40 // 8 TB+: resilvering takes long, so a second parity disk is safer
 	switch {
 	case c.ZFS:

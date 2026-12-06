@@ -61,3 +61,21 @@ func TestUsable(t *testing.T) {
 		t.Fatal("capacity math")
 	}
 }
+
+func TestRecommendKeepsChosenType(t *testing.T) {
+	all := Capabilities{ZFS: true, Btrfs: true, MD: true, LVM: true}
+	cases := []struct {
+		typ    string
+		n      int
+		layout string
+	}{
+		{TypeMD, 4, "raid5"}, {TypeMD, 2, "raid1"}, {TypeMD, 1, "raid1"},
+		{TypeBtrfs, 2, "raid1"}, {TypeZFS, 3, "raidz1"}, {TypeSingle, 1, "single"}, {TypeLVM, 2, "linear"},
+	}
+	for _, c := range cases {
+		r := Recommend(PoolRequest{Type: c.typ, Disks: make([]string, c.n)}, all, 1<<40)
+		if r.Type != c.typ || r.Layout != c.layout {
+			t.Errorf("%s with %d disks: got %s/%s, want %s/%s", c.typ, c.n, r.Type, r.Layout, c.typ, c.layout)
+		}
+	}
+}
