@@ -21,6 +21,15 @@ type Engine struct {
 	mu     sync.Mutex
 	// Root prefixes every path the engine touches; tests point it at a temporary directory.
 	Root string
+	kept []string
+}
+
+// TakeKept returns (and forgets) the changes deliberately left in place since the last call,
+// with the reason for each: they are reported to the person, never silently dropped.
+func (e *Engine) TakeKept() []string {
+	k := e.kept
+	e.kept = nil
+	return k
 }
 
 // New returns an engine for host h keeping its ledger in stateDir.
@@ -150,13 +159,14 @@ func (e *Engine) undoAll(ctx context.Context, recs []Record, rollback bool) []st
 	var errs []string
 	for i := len(recs) - 1; i >= 0; i-- {
 		r := recs[i]
-		if r.Keep && !rollback {
+		if (r.Keep || r.RollbackOnly) && !rollback {
 			continue
 		}
 		if err := e.undo(ctx, r, rollback); err != nil {
 			var kept *KeptError
 			if errors.As(err, &kept) {
 				_ = e.Ledger.remove(r.ID) // deliberately left in place: not an error
+				e.kept = append(e.kept, kept.Reason)
 				continue
 			}
 			errs = append(errs, fmt.Sprintf("%s: %v", r.Title, err))
@@ -218,6 +228,13 @@ func (e *Engine) Uninstall(ctx context.Context) []string {
 	recs := e.Ledger.Records(func(r Record) bool { return r.Kind == KindNeed || r.Key == "" })
 	errs = append(errs, e.undoAll(ctx, recs, false)...)
 	errs = append(errs, e.gcLocked(ctx, false)...)
+	if len(errs) == 0 {
+		// What is left holds user data (pools, datasets, keys): it stays on the system and
+		// Haznedar stops tracking it.
+		for _, r := range e.Ledger.Records(func(r Record) bool { return r.Keep }) {
+			_ = e.Ledger.remove(r.ID)
+		}
+	}
 	return errs
 }
 

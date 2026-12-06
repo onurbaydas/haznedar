@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/onurbaydas/haznedar/internal/atomicfile"
@@ -92,6 +93,11 @@ type fileData struct {
 	Reload  []string `json:"reload,omitempty"` // services to reload after undoing
 	Owner   [2]int   `json:"owner,omitempty"`  // previous uid, gid
 	Unit    bool     `json:"unit,omitempty"`
+	// Generated: a file a program creates by itself as a side effect of what Haznedar runs
+	// (zpool.cache, /etc/hostid). Undo removes it; its content was never Haznedar's.
+	Generated bool `json:"generated,omitempty"`
+	// Preserved: Haznedar did not write the file, it kept a copy before a tool changed it.
+	Preserved bool `json:"preserved,omitempty"`
 }
 
 // FileOpts tune WriteFile.
@@ -165,6 +171,61 @@ func (t *Tx) writeFile(path string, data []byte, o FileOpts, key string) error {
 		}
 	}
 	return t.done(rec)
+}
+
+// Preserve keeps the current content of a file another program is about to rewrite (the
+// SELinux tools regenerate file_contexts.local), shared under key, so it is put back exactly
+// when the last owner that needed the change is gone.
+func (t *Tx) Preserve(key, path string) error {
+	return t.need(key, func() error {
+		d := fileData{Path: path, Preserved: true}
+		old, err := os.ReadFile(t.Path(path))
+		switch {
+		case err == nil:
+			d.Existed = true
+			st, _ := os.Stat(t.Path(path))
+			d.Mode, d.Owner = uint32(st.Mode().Perm()), ownerOf(st)
+			d.Backup = filepath.Join(t.e.Ledger.BackupDir(), sum(old)[:32])
+			if err := atomicfile.Write(d.Backup, old, 0o600); err != nil {
+				return err
+			}
+		case !errors.Is(err, os.ErrNotExist):
+			return err
+		}
+		_, err = t.record(Record{Kind: KindFile, Owner: "shared:" + key, Key: key, Title: "keep a copy of " + path, Data: encode(d)})
+		return err
+	})
+}
+
+// Snapshot keeps the current content of path (or its absence) and puts it back only if this
+// transaction fails. Use it for state a tool rewrites that only the latest change may restore.
+func (t *Tx) Snapshot(path string) error {
+	d := fileData{Path: path, Preserved: true}
+	old, err := os.ReadFile(t.Path(path))
+	switch {
+	case err == nil:
+		d.Existed = true
+		st, _ := os.Stat(t.Path(path))
+		d.Mode, d.Owner = uint32(st.Mode().Perm()), ownerOf(st)
+		d.Backup = filepath.Join(t.e.Ledger.BackupDir(), sum(old)[:32])
+		if err := atomicfile.Write(d.Backup, old, 0o600); err != nil {
+			return err
+		}
+	case !errors.Is(err, os.ErrNotExist):
+		return err
+	}
+	_, err = t.record(Record{Kind: KindFile, Title: "snapshot of " + path, Data: encode(d), RollbackOnly: true})
+	return err
+}
+
+// WillCreate records that path does not exist yet and that a command about to run may
+// create it. Undo removes it again. Nothing is recorded when the file already exists.
+func (t *Tx) WillCreate(path string) error {
+	if _, err := os.Stat(t.Path(path)); err == nil {
+		return nil
+	}
+	_, err := t.record(Record{Kind: KindFile, Title: "file created by a tool: " + path, Data: encode(fileData{Path: path, Generated: true})})
+	return err
 }
 
 type lineData struct {
@@ -291,8 +352,10 @@ type pkgData struct {
 	// purge; Haznedar removes them with the packages so the system is as it was).
 	Users  []string `json:"users,omitempty"`
 	Groups []string `json:"groups,omitempty"`
-	Names  []string `json:"names"`            // every package the install added, dependencies included
-	Before []string `json:"before,omitempty"` // while pending: the requested names, for crash recovery
+	// Etc lists what the install scripts changed in /etc (etcwatch.go).
+	Etc    []etcChange `json:"etc,omitempty"`
+	Names  []string    `json:"names"`            // every package the install added, dependencies included
+	Before []string    `json:"before,omitempty"` // while pending: the requested names, for crash recovery
 }
 
 // NeedPackages makes sure the logical packages are installed. A package that was already
@@ -341,6 +404,8 @@ func (t *Tx) installPkg(ctx context.Context, key, logical string, names []string
 		return nil
 	}
 	usersBefore, groupsBefore := accountNames(t.Path("/etc/passwd")), accountNames(t.Path("/etc/group"))
+	etcBefore := t.e.etcScan()
+	etcOld := t.e.etcContents(etcBefore)
 	rec, err := t.record(Record{Kind: KindPkg, Owner: "shared:" + key, Key: key, Title: "install " + strings.Join(missing, " "),
 		Data: encode(pkgData{Logical: logical, Before: missing}), Pending: true})
 	if err != nil {
@@ -356,7 +421,8 @@ func (t *Tx) installPkg(ctx context.Context, key, logical string, names []string
 	added := platform.Diff(before, after)
 	rec.Data = encode(pkgData{Logical: logical, Names: added,
 		Users:  platform.Diff(usersBefore, accountNames(t.Path("/etc/passwd"))),
-		Groups: platform.Diff(groupsBefore, accountNames(t.Path("/etc/group")))})
+		Groups: platform.Diff(groupsBefore, accountNames(t.Path("/etc/group"))),
+		Etc:    t.e.etcDiff(etcBefore, t.e.etcScan(), etcOld)})
 	rec.Title = "install " + strings.Join(missing, " ")
 	if len(added) > len(missing) {
 		rec.Title += fmt.Sprintf(" (+%d dependencies)", len(added)-len(missing))
@@ -382,6 +448,12 @@ func accountNames(path string) map[string]bool {
 type serviceData struct {
 	Name   string                `json:"name"`
 	Before platform.ServiceState `json:"before"`
+	// Pulled lists units that became active because this one started (nfs-server starts
+	// rpcbind, rpc-statd, nfsdcld); undo stops them too.
+	Pulled []string `json:"pulled,omitempty"`
+	// Etc: what the service's start-up scripts changed in /etc (openSUSE's smb.service sets
+	// SELinux booleans and writes /etc/samba/selinux-shares when it starts).
+	Etc []etcChange `json:"etc,omitempty"`
 }
 
 // NeedService makes sure service name is enabled and running. Its state before is recorded
@@ -407,8 +479,22 @@ func (t *Tx) NeedService(ctx context.Context, name string) error {
 		if err != nil {
 			return err
 		}
+		before, _ := sm.Active(ctx)
+		etcBefore := t.e.etcScan()
+		etcOld := t.e.etcContents(etcBefore)
 		if err := sm.Enable(ctx, name, true); err != nil {
 			return err
+		}
+		if !st.Active {
+			after, _ := sm.Active(ctx)
+			d := serviceData{Name: name, Before: st, Etc: t.e.etcDiff(etcBefore, t.e.etcScan(), etcOld)}
+			for u := range after {
+				if !before[u] && u != name && u != name+".service" {
+					d.Pulled = append(d.Pulled, u)
+				}
+			}
+			sort.Strings(d.Pulled)
+			rec.Data = encode(d)
 		}
 		return t.done(rec)
 	})

@@ -130,6 +130,9 @@ func uninstall(ctx context.Context, a *app.App, yes bool) error {
 		}
 	}
 	errs := a.Engine.Uninstall(ctx)
+	for _, k := range a.Engine.TakeKept() {
+		fmt.Println("kept:", k)
+	}
 	for _, e := range errs {
 		fmt.Println("could not undo:", e)
 	}

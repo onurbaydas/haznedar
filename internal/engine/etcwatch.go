@@ -1,0 +1,152 @@
+package engine
+
+import (
+	"context"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/onurbaydas/haznedar/internal/atomicfile"
+	"github.com/onurbaydas/haznedar/internal/sysrun"
+)
+
+// Package install scripts change more than the files their packages own: openSUSE's samba
+// sets SELinux booleans (which rebuilds the binary policy) and edits /etc/sysconfig, Debian
+// scripts regenerate PAM and NSS files. Removing the package does not undo that. So Haznedar
+// fingerprints /etc before and after every install and records what the scripts changed or
+// created; after the packages are removed again, files still exactly as the scripts left
+// them are put back (or deleted when they did not exist before).
+
+type etcChange struct {
+	Path    string `json:"path"`
+	Existed bool   `json:"existed"`
+	Backup  string `json:"backup,omitempty"` // content before the install
+	Mode    uint32 `json:"mode,omitempty"`
+	After   string `json:"after"` // sha256 right after the install
+}
+
+const etcScanLimit = 16 << 20 // files larger than this are not tracked (none of /etc is)
+
+// etcScan returns sha256 per regular file under root/etc (symlinks as "->target").
+func (e *Engine) etcScan() map[string]string {
+	out := map[string]string{}
+	base := e.path("/etc")
+	_ = filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel := "/etc" + strings.TrimPrefix(p, base)
+		if d.IsDir() {
+			return nil
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			if t, err := os.Readlink(p); err == nil {
+				out[rel] = "->" + t
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || skipEtc(rel) {
+			return nil
+		}
+		if info, err := d.Info(); err != nil || info.Size() > etcScanLimit {
+			return nil
+		}
+		if b, err := os.ReadFile(p); err == nil {
+			out[rel] = sum(b)
+		}
+		return nil
+	})
+	return out
+}
+
+// skipEtc leaves out files the system rewrites constantly or that are managed elsewhere.
+func skipEtc(p string) bool {
+	switch p {
+	case "/etc/mtab", "/etc/resolv.conf", "/etc/adjtime", "/etc/ld.so.cache", "/etc/.updated", "/etc/machine-id",
+		"/etc/passwd", "/etc/group", "/etc/shadow", "/etc/gshadow", "/etc/subuid", "/etc/subgid", "/etc/.pwd.lock":
+		// Accounts are tracked by name (pkgData.Users/Groups); package managers' own
+		// databases below are theirs.
+		return true
+	}
+	return strings.HasSuffix(p, "-") || strings.HasPrefix(p, "/etc/apt/") || strings.HasPrefix(p, "/etc/pacman.d/gnupg") ||
+		strings.HasPrefix(p, "/etc/ssl/certs/") || strings.HasPrefix(p, "/etc/ca-certificates/") || strings.HasPrefix(p, "/etc/pki/ca-trust/extracted/")
+}
+
+// etcDiff records what changed between two scans; backups of the old content are kept.
+func (e *Engine) etcDiff(before, after map[string]string, oldContent map[string][]byte) []etcChange {
+	var out []etcChange
+	for p, h := range after {
+		b, existed := before[p]
+		if existed && b == h {
+			continue
+		}
+		c := etcChange{Path: p, Existed: existed, After: h}
+		if existed {
+			if old, ok := oldContent[p]; ok {
+				c.Backup = filepath.Join(e.Ledger.BackupDir(), sum(old)[:32])
+				if atomicfile.Write(c.Backup, old, 0o600) != nil {
+					continue
+				}
+			} else {
+				continue // no copy of the old content: leave the file alone later
+			}
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// etcContents reads the files of a scan (for the backups of changed ones).
+func (e *Engine) etcContents(scan map[string]string) map[string][]byte {
+	out := map[string][]byte{}
+	for p, h := range scan {
+		if strings.HasPrefix(h, "->") {
+			continue
+		}
+		if b, err := os.ReadFile(e.path(p)); err == nil {
+			out[p] = b
+		}
+	}
+	return out
+}
+
+// etcRestore undoes script changes after the packages are gone. A file is only touched when
+// it is still exactly as the install left it.
+func (e *Engine) etcRestore(ctx context.Context, changes []etcChange) {
+	now := e.etcScan()
+	policy := false
+	for _, c := range changes {
+		cur, present := now[c.Path]
+		if present && cur != c.After {
+			continue // changed again since: the admin's or another package's
+		}
+		real := e.path(c.Path)
+		switch {
+		case !c.Existed && present:
+			_ = os.Remove(real)
+		case c.Existed && c.Backup != "":
+			if strings.HasPrefix(c.After, "->") {
+				continue
+			}
+			old, err := os.ReadFile(c.Backup)
+			if err != nil {
+				continue
+			}
+			mode := fs.FileMode(0o644)
+			if st, err := os.Stat(real); err == nil {
+				mode = st.Mode().Perm()
+			}
+			_ = atomicfile.Write(real, old, mode)
+		default:
+			continue
+		}
+		if strings.HasPrefix(c.Path, "/etc/selinux/") {
+			policy = true
+		}
+	}
+	if policy && e.Root == "" {
+		// The binary policy on disk is the old one again; make the kernel use it.
+		_, _ = sysrun.Run(ctx, e.Host.Runner, "load_policy")
+	}
+}

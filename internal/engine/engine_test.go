@@ -14,9 +14,10 @@ import (
 )
 
 type fakePkgs struct {
-	set   map[string]bool
-	deps  map[string][]string
-	block map[string]bool // CanRemove refuses these
+	onInstall func()
+	set       map[string]bool
+	deps      map[string][]string
+	block     map[string]bool // CanRemove refuses these
 }
 
 func (f *fakePkgs) Name() string { return "fake" }
@@ -28,6 +29,9 @@ func (f *fakePkgs) InstalledSet(context.Context) (map[string]bool, error) {
 	return c, nil
 }
 func (f *fakePkgs) Install(_ context.Context, names []string) error {
+	if f.onInstall != nil {
+		f.onInstall()
+	}
 	for _, n := range names {
 		f.set[n] = true
 		for _, d := range f.deps[n] {
@@ -90,6 +94,15 @@ func (f *fakeSvcs) Start(_ context.Context, n string) error {
 }
 func (f *fakeSvcs) DaemonReload(context.Context) error { return nil }
 func (f *fakeSvcs) StopOrphans(context.Context) error  { return nil }
+func (f *fakeSvcs) Active(context.Context) (map[string]bool, error) {
+	m := map[string]bool{}
+	for k, v := range f.st {
+		if v.Active {
+			m[k] = true
+		}
+	}
+	return m, nil
+}
 
 type fakeFW struct{ open map[platform.Port]bool }
 
@@ -356,5 +369,63 @@ func TestDamagedLedgerIsNotReplaced(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(dir, "ledger.json"))
 	if string(b) != "{not json" {
 		t.Fatal("damaged ledger overwritten")
+	}
+}
+
+func TestSnapshotOnlyRestoredOnRollback(t *testing.T) {
+	w := newWorld(t)
+	w.write(t, "/var/lib/tool/counter", "1")
+	bump := func(fail bool) Plan {
+		return Plan{Title: "bump", Owner: "o", Steps: []Step{{Title: "bump", Do: func(ctx context.Context, tx *Tx) error {
+			if err := tx.Snapshot("/var/lib/tool/counter"); err != nil {
+				return err
+			}
+			w.write(t, "/var/lib/tool/counter", "2")
+			if fail {
+				return errors.New("no")
+			}
+			return nil
+		}}}}
+	}
+	w.e.Apply(context.Background(), bump(true), nil)
+	if s, _ := w.read("/var/lib/tool/counter"); s != "1" {
+		t.Fatalf("rollback did not restore: %q", s)
+	}
+	if res := w.e.Apply(context.Background(), bump(false), nil); !res.OK {
+		t.Fatal(res)
+	}
+	if n := len(w.e.Ledger.Records(nil)); n != 0 {
+		t.Fatalf("snapshot kept after commit: %d records", n)
+	}
+	w.e.Uninstall(context.Background())
+	if s, _ := w.read("/var/lib/tool/counter"); s != "2" {
+		t.Fatalf("uninstall restored a committed snapshot: %q", s)
+	}
+}
+
+func TestPackageScriptChangesAreUndone(t *testing.T) {
+	w := newWorld(t)
+	w.write(t, "/etc/sysconfig/network/dhcp", "DHCLIENT_MODIFY_SMB_CONF=no\n")
+	w.write(t, "/etc/admin.conf", "mine\n")
+	before := w.snapshot()
+	// The fake package manager runs "install scripts" that edit and create files in /etc.
+	w.pkgs.deps["samba"] = nil
+	scripts := func() {
+		w.write(t, "/etc/sysconfig/network/dhcp", "DHCLIENT_MODIFY_SMB_CONF=yes\n")
+		w.write(t, "/etc/samba/selinux-shares", "x\n")
+	}
+	p := Plan{Title: "p", Owner: "o", Steps: []Step{{Title: "pkg", Do: func(ctx context.Context, tx *Tx) error {
+		err := tx.NeedPackages(ctx, platform.PkgSamba)
+		return err
+	}}}}
+	w.pkgs.onInstall = scripts
+	if res := w.e.Apply(context.Background(), p, nil); !res.OK {
+		t.Fatal(res)
+	}
+	w.write(t, "/etc/admin.conf", "mine, edited later\n")
+	before = strings.Replace(before, "mine\n", "mine, edited later\n", 1)
+	w.e.Uninstall(context.Background())
+	if after := w.snapshot(); after != before {
+		t.Fatalf("script changes not undone:\n%s\n---\n%s", before, after)
 	}
 }

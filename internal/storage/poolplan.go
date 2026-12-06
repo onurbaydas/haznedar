@@ -31,6 +31,14 @@ func CreatePoolPlan(h *platform.Host, req PoolRequest, out *Pool) engine.Plan {
 	}
 
 	add("Install the storage tools", "packages for "+req.Type, func(ctx context.Context, tx *engine.Tx) error {
+		if req.Type == TypeZFS {
+			// The ZFS packages and zpool create write these on first use.
+			for _, f := range []string{"/etc/hostid", "/etc/zfs/zpool.cache"} {
+				if err := tx.WillCreate(f); err != nil {
+					return err
+				}
+			}
+		}
 		pk := []platform.Pkg{PkgFor(req.Type)}
 		if req.FS != "" {
 			pk = append(pk, fsPkg(req.FS))
@@ -40,14 +48,14 @@ func CreatePoolPlan(h *platform.Host, req PoolRequest, out *Pool) engine.Plan {
 		}
 		return tx.NeedPackages(ctx, pk...)
 	})
-	if req.Type == TypeZFS {
-		add("Load the ZFS kernel module", "modprobe zfs", func(ctx context.Context, tx *engine.Tx) error {
-			if _, err := tx.Run(ctx, "modprobe", "zfs"); err != nil {
-				return fmt.Errorf("the ZFS kernel module does not load (%v); on a new kernel the module may not be built yet", err)
+	add("Check that the kernel supports it", "modprobe "+strings.Join(kernelModules(req), " "), func(ctx context.Context, tx *engine.Tx) error {
+		for _, m := range kernelModules(req) {
+			if _, err := tx.Run(ctx, "modprobe", m); err != nil {
+				return fmt.Errorf("the running kernel cannot load %s: %s", m, kernelHint(h, m))
 			}
-			return nil
-		})
-	}
+		}
+		return nil
+	})
 	add("Check the disks once more", "refuse system disks, mounted disks and pool members; data only with confirmation",
 		func(ctx context.Context, tx *engine.Tx) error {
 			var err error
@@ -124,10 +132,58 @@ func CreatePoolPlan(h *platform.Host, req PoolRequest, out *Pool) engine.Plan {
 			return lvmCreate(ctx, tx, req, disks, out)
 		})
 	}
+	if h.SELinux {
+		add("Label the pool for SELinux", "restorecon -R "+req.Mountpoint, func(ctx context.Context, tx *engine.Tx) error {
+			// A new file system's root is unlabeled_t, which confined services (smbd, nfsd)
+			// may not even enter.
+			if out.Mountpoint == "" {
+				return nil
+			}
+			_, err := tx.Run(ctx, "restorecon", "-R", out.Mountpoint)
+			return err
+		})
+	}
 	add("Check the pool", "the pool is online and its mount point is writable", func(ctx context.Context, tx *engine.Tx) error {
 		return verifyPool(ctx, tx, out)
 	})
+	if req.Type == TypeZFS {
+		add("Arrange a clean hand-over", "when Haznedar stops managing the pool it exports it (data stays on the disks)", func(ctx context.Context, tx *engine.Tx) error {
+			// Recorded last, so a failure in an earlier step never exports before destroying.
+			return tx.Undoable("export pool "+req.Name, []string{"zpool", "export", req.Name}, false)
+		})
+	}
 	return p
+}
+
+func kernelModules(req PoolRequest) []string {
+	var m []string
+	switch req.Type {
+	case TypeZFS:
+		m = append(m, "zfs")
+	case TypeMD:
+		m = append(m, "md_mod")
+	case TypeBtrfs:
+		m = append(m, "btrfs")
+	case TypeLVM:
+		m = append(m, "dm_thin_pool")
+	}
+	if req.FS == "btrfs" {
+		m = append(m, "btrfs")
+	}
+	if req.Encrypt && req.Type != TypeZFS {
+		m = append(m, "dm_crypt")
+	}
+	return m
+}
+
+func kernelHint(h *platform.Host, mod string) string {
+	switch {
+	case h.OS.Family == platform.SUSE && strings.HasSuffix(h.Kernel, "-default"):
+		return "this system runs openSUSE's minimal kernel (kernel-default-base), which leaves storage drivers out; install kernel-default, restart, and try again"
+	case mod == "zfs":
+		return "the ZFS module is not built for this kernel yet (DKMS builds it for installed kernel headers; a kernel newer than OpenZFS supports cannot have it)"
+	}
+	return "install the kernel's extra modules package for this kernel and try again"
 }
 
 // PkgFor is the tool package of a pool type.
@@ -237,6 +293,10 @@ func zfsCreateDetail(req PoolRequest) string {
 }
 
 func zfsCreate(ctx context.Context, tx *engine.Tx, req PoolRequest, out *Pool) error {
+	// The mount point is Haznedar's (removed when empty again); ZFS mounts onto it.
+	if err := tx.Mkdir(req.Mountpoint, 0o755); err != nil {
+		return err
+	}
 	if req.Encrypt && req.AutoUnlock {
 		if err := writeKey(tx, req.Name, []byte(req.Passphrase)); err != nil {
 			return err

@@ -138,20 +138,57 @@ type dnf struct{ r sysrun.Runner }
 
 func (*dnf) Name() string { return "dnf" }
 
+// rpmSet lists installed rpm names. Imported repository signing keys all have the name
+// gpg-pubkey, so they are listed as gpg-pubkey-<version>-<release> to tell them apart.
 func rpmSet(ctx context.Context, r sysrun.Runner) (map[string]bool, error) {
-	out, err := sysrun.Run(ctx, r, "rpm", "-qa", "--qf", "%{NAME}\n")
+	out, err := sysrun.Run(ctx, r, "rpm", "-qa", "--qf", "%{NAME}|%{VERSION}-%{RELEASE}\n")
 	if err != nil {
 		return nil, err
 	}
 	set := map[string]bool{}
 	for _, l := range lines(out) {
-		set[l] = true
+		name, vr, _ := strings.Cut(l, "|")
+		if name == "gpg-pubkey" {
+			name += "-" + vr
+		}
+		set[name] = true
 	}
 	return set, nil
 }
 
+// splitKeys separates imported signing keys (removed with rpm -e) from packages.
+func splitKeys(names []string) (pkgs, keys []string) {
+	for _, n := range names {
+		if strings.HasPrefix(n, "gpg-pubkey-") {
+			keys = append(keys, n)
+		} else {
+			pkgs = append(pkgs, n)
+		}
+	}
+	return
+}
+
+func rpmRemove(ctx context.Context, r sysrun.Runner, names []string, remove func([]string) error) error {
+	pkgs, keys := splitKeys(names)
+	if len(pkgs) > 0 {
+		if err := remove(pkgs); err != nil {
+			return err
+		}
+	}
+	for _, k := range keys {
+		if _, err := sysrun.Run(ctx, r, "rpm", "-e", k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // rpmCanRemove asks rpm itself: "rpm -e --test" fails when another installed package needs one of them.
 func rpmCanRemove(ctx context.Context, r sysrun.Runner, names []string) error {
+	names, _ = splitKeys(names)
+	if len(names) == 0 {
+		return nil
+	}
 	_, err := sysrun.Run(ctx, r, append([]string{"rpm", "-e", "--test"}, names...)...)
 	if err != nil {
 		return fmt.Errorf("other packages now depend on them, so they are kept: %w", err)
@@ -172,8 +209,10 @@ func (d *dnf) CanRemove(ctx context.Context, names []string) error {
 
 func (d *dnf) Remove(ctx context.Context, names []string) error {
 	// noautoremove: the exact dependency set is already in names (recorded at install time).
-	_, err := sysrun.Run(ctx, d.r, append([]string{"dnf", "-y", "-q", "remove", "--noautoremove"}, names...)...)
-	return err
+	return rpmRemove(ctx, d.r, names, func(p []string) error {
+		_, err := sysrun.Run(ctx, d.r, append([]string{"dnf", "-y", "-q", "remove", "--noautoremove"}, p...)...)
+		return err
+	})
 }
 
 // --- zypper (SUSE) ---------------------------------------------------------------------------
@@ -194,8 +233,10 @@ func (z *zypper) CanRemove(ctx context.Context, names []string) error {
 }
 
 func (z *zypper) Remove(ctx context.Context, names []string) error {
-	_, err := sysrun.Run(ctx, z.r, append([]string{"zypper", "--non-interactive", "remove", "--no-clean-deps"}, names...)...)
-	return err
+	return rpmRemove(ctx, z.r, names, func(p []string) error {
+		_, err := sysrun.Run(ctx, z.r, append([]string{"zypper", "--non-interactive", "remove", "--no-clean-deps"}, p...)...)
+		return err
+	})
 }
 
 // --- pacman (Arch) ---------------------------------------------------------------------------
@@ -217,9 +258,15 @@ func (p *pacman) InstalledSet(ctx context.Context) (map[string]bool, error) {
 }
 
 func (p *pacman) Install(ctx context.Context, names []string) error {
-	// -Syu, not -Sy: partial upgrades are unsupported on Arch and can break the system.
-	_, err := sysrun.Run(ctx, p.r, append([]string{"pacman", "-Syu", "--noconfirm", "--needed"}, names...)...)
-	return err
+	// Arch supports only full upgrades (-Syu), and a full upgrade replaces the kernel under
+	// the running system: storage modules then fail to load until a reboot. That is not a
+	// change Haznedar makes on its own, so it installs from the current package database
+	// (no -y) and asks the admin to upgrade when the database is too old.
+	_, err := sysrun.Run(ctx, p.r, append([]string{"pacman", "-S", "--noconfirm", "--needed"}, names...)...)
+	if err != nil {
+		return fmt.Errorf("pacman could not install %s from the current package database (%v). Bring the system up to date first (pacman -Syu, then restart if the kernel changed) and try again", strings.Join(names, " "), err)
+	}
+	return nil
 }
 
 func (p *pacman) CanRemove(ctx context.Context, names []string) error {

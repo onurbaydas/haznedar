@@ -209,7 +209,56 @@ func setQuota(ctx context.Context, tx *engine.Tx, p storage.Pool, s *Share) erro
 	return nil
 }
 
+// selinuxPolicy reads SELINUXTYPE from /etc/selinux/config (normally "targeted").
+func selinuxPolicy(tx *engine.Tx) string {
+	b, _ := os.ReadFile(tx.Path("/etc/selinux/config"))
+	for _, l := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(l), "SELINUXTYPE="); ok && v != "" {
+			return strings.Trim(v, `"`)
+		}
+	}
+	return "targeted"
+}
+
+// selinuxFiles lists every file semanage may rewrite when a file context is added or removed:
+// the local context lists, the policy store's build outputs and the binary policy itself. A
+// rebuilt policy is not byte-identical to the distribution's, so all of them are kept and put
+// back together when the last label Haznedar added is gone.
+func selinuxFiles(tx *engine.Tx) []string {
+	pol := selinuxPolicy(tx)
+	var files []string
+	for _, f := range []string{"file_contexts", "file_contexts.bin", "file_contexts.homedirs", "file_contexts.homedirs.bin", "file_contexts.local", "file_contexts.local.bin"} {
+		files = append(files, "/etc/selinux/"+pol+"/contexts/files/"+f)
+	}
+	for _, store := range []string{"/var/lib/selinux/" + pol + "/active", "/etc/selinux/" + pol + "/active"} {
+		if _, err := os.Stat(tx.Path(store)); err != nil {
+			continue
+		}
+		for _, f := range []string{"file_contexts.local", "commit_num", "policy.kern", "policy.linked", "modules_checksum",
+			"seusers.linked", "users_extra.linked", "seusers", "users_extra", "file_contexts", "file_contexts.homedirs", "homedir_template"} {
+			files = append(files, store+"/"+f)
+		}
+	}
+	if ents, err := os.ReadDir(tx.Path("/etc/selinux/" + pol + "/policy")); err == nil {
+		for _, e := range ents {
+			if strings.HasPrefix(e.Name(), "policy.") {
+				files = append(files, "/etc/selinux/"+pol+"/policy/"+e.Name())
+			}
+		}
+	}
+	return files
+}
+
 func selinuxLabel(ctx context.Context, tx *engine.Tx, path string) error {
+	for _, f := range selinuxFiles(tx) {
+		if err := tx.Preserve("selinux-policy:"+f, f); err != nil {
+			return err
+		}
+		// And the state just before this change, should this very change fail.
+		if err := tx.Snapshot(f); err != nil {
+			return err
+		}
+	}
 	spec := path + "(/.*)?"
 	out, _ := tx.Run(ctx, "semanage", "fcontext", "-l", "-C")
 	if !strings.Contains(out, spec) {
@@ -222,7 +271,30 @@ func selinuxLabel(ctx context.Context, tx *engine.Tx, path string) error {
 	return err
 }
 
+// EnsureSMBConf gives Samba a minimal smb.conf where the distribution ships none (Arch). The
+// file is shared: it stays while any share or user needs Samba.
+func EnsureSMBConf(tx *engine.Tx) error {
+	if _, err := os.Stat(tx.Path(SMBMain)); err == nil {
+		return nil
+	}
+	conf := `# Written by Haznedar because this system had no smb.conf. Haznedar's shares are in
+# /etc/samba/haznedar.conf; this file is removed with the last of them.
+[global]
+   workgroup = WORKGROUP
+   server role = standalone server
+   server string = %h
+   passdb backend = tdbsam
+   map to guest = Bad User
+   log file = /var/log/samba/%m.log
+   max log size = 1000
+`
+	return tx.WriteSharedFile("smbconf", SMBMain, []byte(conf), engine.FileOpts{})
+}
+
 func smbOn(ctx context.Context, tx *engine.Tx, fam platform.Family, s *Share) error {
+	if err := EnsureSMBConf(tx); err != nil {
+		return err
+	}
 	if err := tx.Mkdir(SMBDir, 0o755); err != nil {
 		return err
 	}
@@ -267,8 +339,15 @@ func nfsOn(ctx context.Context, tx *engine.Tx, fam platform.Family, s *Share) er
 	if err := tx.Mkdir(ExportsDir, 0o755); err != nil {
 		return err
 	}
+	// OpenZFS's share code takes a lock file in /etc/exports.d whenever it exists.
+	if err := tx.WillCreate(ExportsDir + "/zfs.exports.lock"); err != nil {
+		return err
+	}
 	if err := tx.WriteFile(exportsFile(s.Name), []byte(Exports(*s, lookupIDs)), engine.FileOpts{}); err != nil {
 		return err
+	}
+	if _, err := tx.Run(ctx, "modprobe", "nfsd"); err != nil {
+		return fmt.Errorf("the running kernel cannot load the NFS server module (%v); if the kernel was updated since the last restart, restart the server first", err)
 	}
 	svc := platform.ServiceName(platform.SvcNFS, fam)
 	if err := tx.NeedService(ctx, svc); err != nil {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/onurbaydas/haznedar/internal/engine"
 	"github.com/onurbaydas/haznedar/internal/platform"
+	"github.com/onurbaydas/haznedar/internal/shares"
 	"github.com/onurbaydas/haznedar/internal/sysrun"
 )
 
@@ -161,7 +162,10 @@ func CreatePlan(req Request) engine.Plan {
 	p := engine.Plan{Title: "Create user " + req.Name, Owner: Owner(req.Name)}
 	p.Steps = append(p.Steps,
 		engine.Step{Title: "Install Samba (for the password database)", Detail: "smbpasswd, pdbedit", Do: func(ctx context.Context, tx *engine.Tx) error {
-			return tx.NeedPackages(ctx, platform.PkgSamba)
+			if err := tx.NeedPackages(ctx, platform.PkgSamba); err != nil {
+				return err
+			}
+			return shares.EnsureSMBConf(tx)
 		}},
 		engine.Step{Title: "Create the account", Detail: "useradd --no-create-home, no login shell", Do: func(ctx context.Context, tx *engine.Tx) error {
 			if Exists(req.Name) {
@@ -203,6 +207,9 @@ func PasswordPlan(name, pw string) engine.Plan {
 		Title: "Set the new password", Detail: "chpasswd, smbpasswd",
 		Do: func(ctx context.Context, tx *engine.Tx) error {
 			if err := tx.NeedPackages(ctx, platform.PkgSamba); err != nil {
+				return err
+			}
+			if err := shares.EnsureSMBConf(tx); err != nil {
 				return err
 			}
 			// A user created outside Haznedar gets a Samba entry the first time: record it so

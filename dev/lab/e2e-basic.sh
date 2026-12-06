@@ -38,7 +38,9 @@ step "a change that fails must leave nothing behind"
 $L ssh "$VM" 'sh /root/snapshot.sh /root/mid.txt'
 BAD='{"name":"broken","pool":"data","users":{"alice":"rw"},"smb":{"enabled":true,"extra":{"vfs objects":"no_such_module"}},"nfs":{"enabled":true,"clients":[{"host":"bad..host..","access":"rw"}]}}'
 if $L ssh "$VM" "haznedar share-save '$BAD'"; then fail "a broken share was accepted"; fi
-$L ssh "$VM" 'sh /root/snapshot.sh /root/mid2.txt; diff /root/mid.txt /root/mid2.txt' && pass "failed change rolled back completely" || fail "failed change left traces"
+$L ssh "$VM" 'sh /root/snapshot.sh /root/mid2.txt'
+snapdiff() { diff <($L ssh "$VM" cat "/root/$1") <($L ssh "$VM" cat "/root/$2"); }
+snapdiff mid.txt mid2.txt && pass "failed change rolled back completely" || fail "failed change left traces"
 
 step "SMB from the lab host"
 echo "smb test $(date)" >/tmp/hz-e2e.txt
@@ -57,10 +59,12 @@ smbclient "//$IP/media" -U 'alice%S3cretPassw0rd' -c 'ls nfs.txt' >/dev/null && 
 
 step "uninstall"
 $L ssh "$VM" 'haznedar uninstall --yes' || fail "uninstall reported errors"
-$L ssh "$VM" 'sh /root/snapshot.sh /root/after.txt; diff /root/before.txt /root/after.txt' && pass "system identical to before install" || fail "system differs after uninstall (diff above)"
+$L ssh "$VM" 'sh /root/snapshot.sh /root/after.txt'
+snapdiff before.txt after.txt && pass "system identical to before install" || fail "system differs after uninstall (diff above)"
 step "data survives"
 case $TYPE in
 mdraid) $L ssh "$VM" 'mkdir -p /mnt/check && mount /dev/md/data /mnt/check && cat /mnt/check/media/nfs.txt && umount /mnt/check && rmdir /mnt/check' ;;
-zfs) $L ssh "$VM" 'zpool import -N data 2>/dev/null || true; zfs mount data/media 2>/dev/null; cat /srv/haznedar/data/media/nfs.txt' ;;
+zfs) # Uninstall removed the ZFS tools it had installed; the pool itself must be intact.
+	$L ssh "$VM" 'apt-get -qq install -y zfsutils-linux >/dev/null 2>&1; zpool import data && cat /srv/haznedar/data/media/nfs.txt; zpool export data' ;;
 btrfs) $L ssh "$VM" 'mkdir -p /mnt/check && mount /dev/vdb /mnt/check && cat /mnt/check/media/nfs.txt && umount /mnt/check && rmdir /mnt/check' ;;
 esac | grep -q nfs && pass "share files intact on the pool" || fail "data lost"

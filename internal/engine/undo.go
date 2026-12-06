@@ -53,8 +53,16 @@ func (e *Engine) undo(ctx context.Context, r Record, rollback bool) error {
 				return err
 			}
 		} else if !d.Before.Active && now.Active {
-			return sm.Stop(ctx, d.Name)
+			if err := sm.Stop(ctx, d.Name); err != nil {
+				return err
+			}
 		}
+		if !d.Before.Active {
+			for _, u := range d.Pulled {
+				_ = sm.Stop(ctx, u)
+			}
+		}
+		e.etcRestore(ctx, d.Etc)
 		return nil
 	case KindPort:
 		d, err := decode[portData](r)
@@ -96,6 +104,33 @@ func (e *Engine) undoFile(ctx context.Context, r Record) error {
 		return err
 	}
 	real := e.path(d.Path)
+	if d.Generated {
+		if err := os.Remove(real); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if d.Preserved {
+		if !d.Existed {
+			if err := os.Remove(real); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			return nil
+		}
+		old, err := os.ReadFile(d.Backup)
+		if err != nil {
+			return err
+		}
+		if err := atomicfile.Write(real, old, fs.FileMode(d.Mode)); err != nil {
+			return err
+		}
+		chownLike(real, d.Owner)
+		if strings.Contains(d.Path, "/selinux/") && strings.Contains(d.Path, "/policy/policy.") && e.Root == "" {
+			// The binary policy on disk changed back: load it so the kernel matches.
+			_, _ = sysrun.Run(ctx, e.Host.Runner, "load_policy")
+		}
+		return nil
+	}
 	cur, err := os.ReadFile(real)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -193,6 +228,7 @@ func (e *Engine) undoPkg(ctx context.Context, d pkgData) error {
 		}
 		_ = e.Host.Services.StopOrphans(ctx)
 	}
+	e.etcRestore(ctx, d.Etc)
 	// System accounts the packages created, newest first. Removal fails harmlessly for an
 	// account a running process still uses; it then stays.
 	for i := len(d.Users) - 1; i >= 0; i-- {

@@ -71,6 +71,9 @@ type ServiceManager interface {
 	// StopOrphans stops running units whose unit file no longer exists (a package removal
 	// took it away without stopping it, as Debian's mdadm does with mdmonitor).
 	StopOrphans(ctx context.Context) error
+	// Active lists active services, sockets and mounts, to learn what starting a service pulled
+	// in (nfs-server mounts rpc_pipefs).
+	Active(ctx context.Context) (map[string]bool, error)
 }
 
 // NewServiceManager picks systemd when it is PID 1, OpenRC otherwise.
@@ -160,6 +163,20 @@ func (s *systemdMgr) StopOrphans(ctx context.Context) error {
 	return nil
 }
 
+func (s *systemdMgr) Active(ctx context.Context) (map[string]bool, error) {
+	out, err := sysrun.Run(ctx, s.r, "systemctl", "list-units", "--state=active", "--plain", "--no-legend", "--no-pager", "--type=service,socket,mount")
+	if err != nil {
+		return nil, err
+	}
+	set := map[string]bool{}
+	for _, l := range lines(out) {
+		if f := strings.Fields(l); len(f) > 0 {
+			set[f[0]] = true
+		}
+	}
+	return set, nil
+}
+
 type openrc struct{ r sysrun.Runner }
 
 func (*openrc) Name() string { return "openrc" }
@@ -224,6 +241,20 @@ func (o *openrc) Start(ctx context.Context, name string) error {
 func (*openrc) DaemonReload(context.Context) error { return nil }
 
 func (*openrc) StopOrphans(context.Context) error { return nil }
+
+func (o *openrc) Active(ctx context.Context) (map[string]bool, error) {
+	out, err := sysrun.Run(ctx, o.r, "rc-status", "--servicelist")
+	if err != nil {
+		return nil, err
+	}
+	set := map[string]bool{}
+	for _, l := range lines(out) {
+		if f := strings.Fields(l); len(f) >= 3 && f[2] == "started" {
+			set[f[0]] = true
+		}
+	}
+	return set, nil
+}
 
 // ErrNoService is returned when a feature needs a service the system does not have.
 func ErrNoService(s Svc, f Family) error {

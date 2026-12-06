@@ -59,6 +59,9 @@ type Record struct {
 	// Keep marks user data. Uninstall never undoes it; only the rollback of the transaction
 	// that created it (before anything was stored there) does.
 	Keep bool `json:"keep,omitempty"`
+	// RollbackOnly records are undone only if their own transaction fails, and dropped when
+	// it commits (a snapshot of tool state that only the latest change may restore).
+	RollbackOnly bool `json:"rollbackOnly,omitempty"`
 }
 
 // TxInfo is a transaction's entry in the ledger.
@@ -137,6 +140,13 @@ func (l *Ledger) beginTx(title, owner string) (string, error) {
 func (l *Ledger) endTx(id string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	recs := l.f.Records[:0]
+	for _, r := range l.f.Records {
+		if !(r.Tx == id && r.RollbackOnly) {
+			recs = append(recs, r)
+		}
+	}
+	l.f.Records = recs
 	for i := range l.f.Txs {
 		if l.f.Txs[i].ID == id {
 			l.f.Txs[i].Open = false
