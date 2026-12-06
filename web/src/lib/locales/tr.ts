@@ -63,7 +63,9 @@ export const tr: Record<string, string> = {
     'Sistem diskinde bir anahtar dosyası tutulur. Her yeniden başlatmada parolayı yazmak için bunu kapatın: sunucunun tamamı çalınırsa daha güvenlidir.',
   'Write the passphrase down somewhere safe. Without it the data cannot be recovered.': 'Parolayı güvenli bir yere yazın. Parola olmadan veriler kurtarılamaz.',
   'Summary': 'Özet', 'about {size} usable': 'yaklaşık {size} kullanılabilir', 'Hide the steps': 'Adımları gizle', 'What exactly will happen?': 'Tam olarak ne yapılacak?',
-  'Create pool': 'Havuz oluştur', 'Btrfs': 'Btrfs', 'Linux RAID': 'Linux RAID', 'Linux RAID (mdadm)': 'Linux RAID (mdadm)', 'LVM': 'LVM', 'Single disk': 'Tek disk', 'ZFS': 'ZFS',
+  'Create pool': 'Havuz oluştur',
+  'On this system the ZFS module is compiled for the running kernel during setup, which takes several minutes. After a kernel update it must be rebuilt before the pool can be used again.':
+    'Bu sistemde ZFS modülü kurulum sırasında çalışan çekirdek için derlenir; bu birkaç dakika sürer. Bir çekirdek güncellemesinden sonra havuz yeniden kullanılmadan önce modülün yeniden derlenmesi gerekir.', 'Btrfs': 'Btrfs', 'Linux RAID': 'Linux RAID', 'Linux RAID (mdadm)': 'Linux RAID (mdadm)', 'LVM': 'LVM', 'Single disk': 'Tek disk', 'ZFS': 'ZFS',
   'Checksums every block and repairs damage itself; snapshots, compression. The best choice when available.':
     'Her bloğun sağlama toplamını tutar ve bozulmayı kendisi onarır; anlık görüntü, sıkıştırma. Kullanılabiliyorsa en iyi seçim.',
   'Checksums, snapshots and compression, built into Linux.': 'Sağlama toplamı, anlık görüntü ve sıkıştırma; Linux\'a yerleşik.',

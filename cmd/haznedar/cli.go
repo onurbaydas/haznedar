@@ -21,6 +21,9 @@ func cli(ctx context.Context, stateDir, cmd string, args []string) error {
 	if os.Geteuid() != 0 {
 		return errors.New("run as root (sudo haznedar " + cmd + ")")
 	}
+	if cmd == "uninstall" {
+		stopDaemon(ctx) // the daemon is part of what is removed; this process does the work
+	}
 	lock, err := app.Lock(stateDir)
 	if errors.Is(err, app.ErrLocked) {
 		return viaDaemon(ctx, cmd, args)
@@ -103,7 +106,7 @@ func cli(ctx context.Context, stateDir, cmd string, args []string) error {
 	case "ledger":
 		return printJSON(a.Engine.Ledger.Records(nil))
 	case "uninstall":
-		return uninstall(ctx, a, has("--yes"))
+		return uninstall(ctx, a, stateDir, has("--yes"))
 	}
 	usage()
 	return fmt.Errorf("unknown command %q", cmd)
@@ -118,7 +121,7 @@ func readPassword() (string, error) {
 	return strings.TrimRight(l, "\r\n"), nil
 }
 
-func uninstall(ctx context.Context, a *app.App, yes bool) error {
+func uninstall(ctx context.Context, a *app.App, stateDir string, yes bool) error {
 	recs := a.Engine.Ledger.Records(nil)
 	fmt.Printf("Haznedar will undo %d recorded changes. Pools, shares' files, users' data and encryption keys stay.\n", len(recs))
 	if !yes {
@@ -139,6 +142,12 @@ func uninstall(ctx context.Context, a *app.App, yes bool) error {
 	if len(errs) > 0 {
 		return fmt.Errorf("%d changes could not be undone; they are still in the ledger, run uninstall again after fixing them", len(errs))
 	}
-	fmt.Println("All changes were undone.")
+	// Haznedar's own records go last: the ledger is empty now, so nothing in the state directory
+	// is needed any more (pools describe themselves on their disks, keys live in /etc/haznedar).
+	if err := os.RemoveAll(stateDir); err != nil {
+		return fmt.Errorf("all changes were undone, but %s could not be removed: %w", stateDir, err)
+	}
+	_ = os.RemoveAll("/run/haznedar")
+	fmt.Println("All changes were undone. Haznedar is removed.")
 	return nil
 }

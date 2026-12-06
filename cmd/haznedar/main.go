@@ -25,6 +25,7 @@ func usage() {
 
 Usage: haznedar <command> [arguments]
 
+  install                  set Haznedar up as a service (again: upgrade it)
   serve                    run the daemon (systemd starts it)
   info                     what Haznedar knows about this system
   disks                    disks and their health
@@ -62,6 +63,8 @@ func main() {
 	switch cmd {
 	case "serve":
 		err = serve(ctx, stateDir, args)
+	case "install":
+		err = install(ctx, stateDir)
 	case "version", "--version":
 		fmt.Println("haznedar", app.Version)
 	case "help", "-h", "--help":

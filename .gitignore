@@ -1,9 +1,9 @@
+/.ai/
 /bin/
+/dev/lab/run/
 /dist/
-/web/node_modules/
+*.out
+*.test
 /web/dist/*
 !/web/dist/.gitkeep
-/.ai/
-*.test
-*.out
-/dev/lab/run/
+/web/node_modules/

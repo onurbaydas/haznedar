@@ -153,6 +153,10 @@ type Capabilities struct {
 	Btrfs bool `json:"btrfs"`
 	MD    bool `json:"mdraid"`
 	LVM   bool `json:"lvm"`
+	// ZFSBuild: the ZFS module is compiled on this host during setup (DKMS). ZFS still works,
+	// but it is not recommended to people who did not choose it: the build takes minutes and a
+	// kernel update can leave the pool unusable until the module is rebuilt.
+	ZFSBuild bool `json:"zfsBuild,omitempty"`
 }
 
 // Recommend fills type and layout for someone who only picked disks: redundancy whenever there
@@ -196,7 +200,7 @@ func Recommend(r PoolRequest, c Capabilities, diskBytes int64) PoolRequest {
 	}
 	big := diskBytes >= 8<<40 // 8 TB+: resilvering takes long, so a second parity disk is safer
 	switch {
-	case c.ZFS:
+	case c.ZFS && !c.ZFSBuild:
 		r.Type = TypeZFS
 		switch {
 		case n == 1:

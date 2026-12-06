@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,6 +38,11 @@ func CreatePoolPlan(h *platform.Host, req PoolRequest, out *Pool) engine.Plan {
 				if err := tx.WillCreate(f); err != nil {
 					return err
 				}
+			}
+		}
+		if req.Type == TypeZFS {
+			if err := zfsModuleBuild(ctx, tx, h); err != nil {
+				return err
 			}
 		}
 		pk := []platform.Pkg{PkgFor(req.Type)}
@@ -174,6 +180,45 @@ func kernelModules(req PoolRequest) []string {
 		m = append(m, "dm_crypt")
 	}
 	return m
+}
+
+// ZFSNeedsBuild reports whether the ZFS kernel module has to be compiled on this host (DKMS):
+// Debian and Fedora ship only its source. Ubuntu has it in its kernel packages and the OpenZFS
+// repository for RHEL ships kABI-tracking kmods, so nothing is compiled there.
+func ZFSNeedsBuild(ctx context.Context, h *platform.Host) bool {
+	if _, err := sysrun.Run(ctx, h.Runner, "modinfo", "zfs"); err == nil {
+		return false
+	}
+	switch h.OS.Family {
+	case platform.Debian:
+		return !isUbuntu(h)
+	case platform.Fedora:
+		return true
+	}
+	return false
+}
+
+func isUbuntu(h *platform.Host) bool {
+	return h.OS.ID == "ubuntu" || slices.Contains(h.OS.IDLike, "ubuntu")
+}
+
+// zfsModuleBuild installs what DKMS needs to compile ZFS for the running kernel: its headers
+// first (the dkms package builds when it is installed), then the module source.
+func zfsModuleBuild(ctx context.Context, tx *engine.Tx, h *platform.Host) error {
+	if !ZFSNeedsBuild(ctx, h) {
+		return nil
+	}
+	switch h.OS.Family {
+	case platform.Debian:
+		hdr := "linux-headers-" + h.Kernel
+		if err := tx.NeedPackageNames(ctx, hdr, "", hdr); err != nil {
+			return fmt.Errorf("%w (the headers of the running kernel %s are needed to build ZFS; if the package is gone from the archive, update the kernel, restart and try again)", err, h.Kernel)
+		}
+		return tx.NeedPackageNames(ctx, "zfs-dkms", "contrib", "zfs-dkms")
+	case platform.Fedora:
+		return tx.NeedPackageNames(ctx, "kernel-devel-"+h.Kernel, "", "kernel-devel-"+h.Kernel)
+	}
+	return nil
 }
 
 func kernelHint(h *platform.Host, mod string) string {

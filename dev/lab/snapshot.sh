@@ -16,5 +16,6 @@ out=$1
   echo "## mounts"; findmnt -rn -o TARGET | grep -v -E '^/(proc|sys|dev|run)' | sort
   echo "## firewall"; (firewall-cmd --list-all 2>/dev/null; ufw status 2>/dev/null) | grep -v '^$'
   echo "## srv"; find /srv /mnt -maxdepth 3 2>/dev/null | sort
+  echo "## haznedar"; find /usr/local /var/lib/haznedar /run/haznedar /etc/haznedar /var/log/haznedar.log -maxdepth 3 2>/dev/null | sort
   echo "## users"; cut -d: -f1 /etc/passwd | sort; cut -d: -f1 /etc/group | sort
 } > "$out"

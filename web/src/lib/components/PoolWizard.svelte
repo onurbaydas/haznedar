@@ -96,7 +96,8 @@
   {#if custom}
     <div class="grid cols-2">
       <label>{t('Type')}<select bind:value={type} onchange={() => (layout = '')}>{#each types as x}<option value={x}>{typeName[x]}</option>{/each}</select>
-        <span class="muted small">{t(typeHelp[type] || '')}</span></label>
+        <span class="muted small">{t(typeHelp[type] || '')}</span>
+        {#if type === 'zfs' && caps?.zfsBuild}<span class="notice warn small">{t('On this system the ZFS module is compiled for the running kernel during setup, which takes several minutes. After a kernel update it must be rebuilt before the pool can be used again.')}</span>{/if}</label>
       <label>{t('Layout')}<select bind:value={layout}>
         {#each Object.entries(preview?.layouts || {}) as [l, min]}<option value={l} disabled={chosen.length < (min as number)}>{l} ({t('{n}+ disks', { n: min as number })})</option>{/each}
       </select></label>

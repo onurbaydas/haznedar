@@ -388,6 +388,22 @@ func (t *Tx) NeedPackages(ctx context.Context, pkgs ...platform.Pkg) error {
 	return nil
 }
 
+// NeedPackageNames installs packages whose names are only known on this host (the headers of
+// the running kernel), shared under the logical name like NeedPackages. repo, when set, is
+// enabled first (see needRepo).
+func (t *Tx) NeedPackageNames(ctx context.Context, logical, repo string, names ...string) error {
+	if t.e.Host.Pkgs == nil {
+		return fmt.Errorf("this system has no supported package manager (%s)", t.e.Host.OS.Pretty)
+	}
+	if repo != "" {
+		if err := t.needRepo(ctx, repo); err != nil {
+			return err
+		}
+	}
+	key := "pkg:" + logical
+	return t.need(key, func() error { return t.installPkg(ctx, key, logical, names) })
+}
+
 func (t *Tx) installPkg(ctx context.Context, key, logical string, names []string) error {
 	pm := t.e.Host.Pkgs
 	before, err := pm.InstalledSet(ctx)
@@ -513,16 +529,27 @@ func (t *Tx) NeedService(ctx context.Context, name string) error {
 // unit, a timer). Unlike NeedService it is not shared: it belongs to the owner and, being
 // recorded after the unit file, is stopped before the file is removed.
 func (t *Tx) EnableUnit(ctx context.Context, name string) error {
+	return t.EnableService(ctx, name, true)
+}
+
+// EnableService enables a unit this owner created, starting it now when start is set. Haznedar's
+// own service is enabled without starting: it starts after the install transaction has released
+// the state lock that the daemon needs.
+func (t *Tx) EnableService(ctx context.Context, name string, start bool) error {
 	sm := t.e.Host.Services
 	st, err := sm.State(ctx, name)
 	if err != nil {
 		return err
 	}
-	rec, err := t.record(Record{Kind: KindService, Title: "enable and start " + name, Data: encode(serviceData{Name: name, Before: st}), Pending: true})
+	title := "enable and start " + name
+	if !start {
+		title = "enable " + name
+	}
+	rec, err := t.record(Record{Kind: KindService, Title: title, Data: encode(serviceData{Name: name, Before: st}), Pending: true})
 	if err != nil {
 		return err
 	}
-	if err := sm.Enable(ctx, name, true); err != nil {
+	if err := sm.Enable(ctx, name, start); err != nil {
 		return err
 	}
 	return t.done(rec)

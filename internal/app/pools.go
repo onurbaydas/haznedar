@@ -60,7 +60,9 @@ func (a *App) PoolCapabilities() storage.Capabilities {
 	if a.Host.Container {
 		return storage.Capabilities{}
 	}
-	return storage.Capabilities{ZFS: zfs && a.Host.Arch != "386", Btrfs: btrfs, MD: true, LVM: true}
+	zfs = zfs && a.Host.Arch != "386"
+	return storage.Capabilities{ZFS: zfs, Btrfs: btrfs, MD: true, LVM: true,
+		ZFSBuild: zfs && storage.ZFSNeedsBuild(context.Background(), a.Host)}
 }
 
 // Pools returns every managed pool with its live state.
