@@ -1,4 +1,5 @@
 version: 2
+# Dependabot only opens pull requests; maintainers apply the updates in their own commits.
 updates:
   - package-ecosystem: gomod
     directory: /
@@ -6,6 +7,10 @@ updates:
   - package-ecosystem: npm
     directory: /web
     schedule: { interval: weekly }
+    ignore:
+      # svelte-check 4 accepts TypeScript 5 and 6 only.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
