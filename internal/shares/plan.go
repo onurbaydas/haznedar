@@ -12,6 +12,7 @@ import (
 
 	"github.com/onurbaydas/haznedar/internal/engine"
 	"github.com/onurbaydas/haznedar/internal/platform"
+	"github.com/onurbaydas/haznedar/internal/snapshots"
 	"github.com/onurbaydas/haznedar/internal/storage"
 )
 
@@ -421,6 +422,10 @@ func RemovePlan(s Share, deleteData bool, fam platform.Family) engine.Plan {
 						return err
 					}
 				case s.Subvolume:
+					// Btrfs refuses to delete a subvolume that holds others: snapshots first.
+					if err := snapshots.DestroyAllBtrfs(ctx, tx.Host().Runner, s.Path); err != nil {
+						return err
+					}
 					if _, err := tx.Run(ctx, "btrfs", "subvolume", "delete", s.Path); err != nil {
 						return err
 					}
@@ -449,7 +454,7 @@ func deleteDetail(s Share) string {
 	case s.Dataset != "":
 		return "zfs destroy -r " + s.Dataset + " (with its snapshots)"
 	case s.Subvolume:
-		return "btrfs subvolume delete " + s.Path
+		return "btrfs subvolume delete " + s.Path + " (its snapshots first)"
 	}
 	return "rm -r " + s.Path
 }

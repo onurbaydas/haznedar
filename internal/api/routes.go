@@ -10,6 +10,7 @@ import (
 	"github.com/onurbaydas/haznedar/internal/auth"
 	"github.com/onurbaydas/haznedar/internal/jobs"
 	"github.com/onurbaydas/haznedar/internal/shares"
+	"github.com/onurbaydas/haznedar/internal/snapshots"
 	"github.com/onurbaydas/haznedar/internal/storage"
 	"github.com/onurbaydas/haznedar/internal/users"
 )
@@ -42,6 +43,11 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/shares", g(s.listShares))
 	m.HandleFunc("PUT /api/v1/shares/{name}", g(s.saveShare))
 	m.HandleFunc("DELETE /api/v1/shares/{name}", g(s.deleteShare))
+	m.HandleFunc("GET /api/v1/shares/{name}/snapshots", g(s.listSnapshots))
+	m.HandleFunc("POST /api/v1/shares/{name}/snapshots", g(s.takeSnapshot))
+	m.HandleFunc("DELETE /api/v1/shares/{name}/snapshots/{snap}", g(s.deleteSnapshot))
+	m.HandleFunc("POST /api/v1/shares/{name}/snapshots/{snap}/restore", g(s.restoreSnapshot))
+	m.HandleFunc("PUT /api/v1/shares/{name}/snapshot-policy", g(s.setSnapshotPolicy))
 
 	m.HandleFunc("GET /api/v1/users", g(s.listUsers))
 	m.HandleFunc("POST /api/v1/users", g(s.createUser))
@@ -277,7 +283,7 @@ func (s *Server) planPool(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{
 		"request": full, "steps": plan.Steps, "usable": storage.Usable(full.Type, full.Layout, len(full.Disks), smallest),
-		"explain": storage.Explain(full.Layout, len(full.Disks)), "layouts": storage.Layouts(full.Type),
+		"explain": storage.Explain(full.Type, full.Layout, len(full.Disks)), "layouts": storage.Layouts(full.Type),
 	})
 }
 
@@ -427,4 +433,61 @@ func (s *Server) ledger(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) commands(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.App.Commands())
+}
+
+// --- snapshots -------------------------------------------------------------------------------
+
+func (s *Server) listSnapshots(w http.ResponseWriter, r *http.Request) {
+	v, err := s.App.Snapshots(r.Context(), r.PathValue("name"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, 200, v)
+}
+
+func (s *Server) takeSnapshot(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Note string `json:"note"`
+	}
+	if r.ContentLength != 0 {
+		if err := decode(r, &req); err != nil {
+			s.fail(w, err)
+			return
+		}
+	}
+	name, err := s.App.TakeSnapshot(r.Context(), r.PathValue("name"), req.Note)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, 201, map[string]string{"name": name})
+}
+
+func (s *Server) deleteSnapshot(w http.ResponseWriter, r *http.Request) {
+	if err := s.App.DeleteSnapshot(r.Context(), r.PathValue("name"), r.PathValue("snap")); err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) restoreSnapshot(w http.ResponseWriter, r *http.Request) {
+	s.startJob(w, func() (*jobs.Job, error) {
+		return s.App.RestoreSnapshot(r.Context(), r.PathValue("name"), r.PathValue("snap"), UserOf(r), false)
+	})
+}
+
+func (s *Server) setSnapshotPolicy(w http.ResponseWriter, r *http.Request) {
+	var p snapshots.Policy
+	if err := decode(r, &p); err != nil {
+		s.fail(w, err)
+		return
+	}
+	p.Share = r.PathValue("name")
+	if err := s.App.SetSnapshotPolicy(p); err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, 200, p)
 }

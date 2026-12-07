@@ -2,6 +2,8 @@
   import { untrack } from 'svelte'
   import { api, bytes, errorText, APIError } from '../api'
   import { t } from '../i18n.svelte'
+  // lsblk reports PCI vendor ids (0x1af4) for virtual disks: not a name anyone knows.
+  const vendorOf = (d: any) => (d.vendor && !/^0x[0-9a-f]+$/i.test(d.vendor) ? d.vendor : '')
   import { follow } from '../jobs.svelte'
   import Dialog from './Dialog.svelte'
   let { disks, caps, onclose, oncreated }: { disks: any[]; caps: any; onclose: () => void; oncreated: () => void } = $props()
@@ -74,7 +76,7 @@
     {#each usable as d}
       <label class="disk" class:on={chosen.includes(d.name)}>
         <input type="checkbox" checked={chosen.includes(d.name)} onchange={() => toggle(d.name)} />
-        <span><strong>{d.name}</strong> · {bytes(d.size)} · {d.kind}<br /><span class="muted">{d.vendor} {d.model} {d.serial}</span>
+        <span><strong>{d.name}</strong> · {bytes(d.size)} · {t(d.kind)}<br /><span class="muted">{vendorOf(d)} {d.model || ""} {d.serial}</span>
           {#if d.state === 'data'}<br /><span class="badge b-warn">{t('Has data')}</span> <span class="muted">{d.reason}</span>{/if}</span>
       </label>
     {/each}

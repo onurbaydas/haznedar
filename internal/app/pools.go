@@ -149,7 +149,21 @@ func (a *App) RemovePool(ctx context.Context, name string, destroy bool, confirm
 	if destroy {
 		title = "Destroy pool " + name
 	}
-	plan := engine.Plan{Title: title, Owner: "remove:" + p.Owner(), Steps: []engine.Step{{
+	// Undone records are gone for good, so removing the pool's configuration (which also
+	// releases its tools: zpool, mdadm …) comes last, after everything that can fail.
+	plan := engine.Plan{Title: title, Owner: "remove:" + p.Owner()}
+	if destroy {
+		plan.Steps = append(plan.Steps,
+			engine.Step{Title: "Unmount the pool", Detail: "stop its mount unit", Do: func(ctx context.Context, tx *engine.Tx) error {
+				if p.Type == storage.TypeZFS || p.Mountpoint == "" {
+					return nil // zpool destroy unmounts its file systems itself
+				}
+				return tx.Host().Services.Stop(ctx, storage.UnitName(p.Mountpoint, "mount"))
+			}},
+			engine.Step{Title: "Destroy the pool and its data", Detail: destroyDetail(p),
+				Do: func(ctx context.Context, tx *engine.Tx) error { return destroyPool(ctx, tx.Host().Runner, p) }})
+	}
+	plan.Steps = append(plan.Steps, engine.Step{
 		Title:  "Stop using the pool",
 		Detail: "unmount it, remove its mount unit and configuration",
 		Do: func(ctx context.Context, tx *engine.Tx) error {
@@ -160,11 +174,7 @@ func (a *App) RemovePool(ctx context.Context, name string, destroy bool, confirm
 			}
 			return tx.RemoveOwner(ctx, p.Owner())
 		},
-	}}}
-	if destroy {
-		plan.Steps = append(plan.Steps, engine.Step{Title: "Destroy the pool and its data", Detail: destroyDetail(p),
-			Do: func(ctx context.Context, tx *engine.Tx) error { return destroyPool(ctx, tx.Host().Runner, p) }})
-	}
+	})
 	return a.Jobs.Run(plan, user, func() error { return a.pools().Delete(name) }), nil
 }
 
@@ -188,14 +198,15 @@ func destroyPool(ctx context.Context, r sysrun.Runner, p storage.Pool) error {
 			return err
 		}
 	case storage.TypeMD:
-		for _, m := range p.Mappers {
-			_ = run("cryptsetup", "close", m)
-		}
 		if err := run("mdadm", "--stop", storage.MDDevice(p)); err != nil {
 			return err
 		}
 		for _, d := range p.Disks {
 			_ = run("mdadm", "--zero-superblock", d)
+		}
+		// With encryption the array sits on the opened disks: close them after stopping it.
+		for _, m := range p.Mappers {
+			_ = run("cryptsetup", "close", m)
 		}
 	case storage.TypeLVM:
 		if err := run("vgremove", "-f", p.Name); err != nil {

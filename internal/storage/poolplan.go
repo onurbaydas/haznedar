@@ -155,7 +155,8 @@ func CreatePoolPlan(h *platform.Host, req PoolRequest, out *Pool) engine.Plan {
 	if req.Type == TypeZFS {
 		add("Arrange a clean hand-over", "when Haznedar stops managing the pool it exports it (data stays on the disks)", func(ctx context.Context, tx *engine.Tx) error {
 			// Recorded last, so a failure in an earlier step never exports before destroying.
-			return tx.Undoable("export pool "+req.Name, []string{"zpool", "export", req.Name}, false)
+			// Export at uninstall; a pool destroyed meanwhile has nothing left to export.
+			return tx.Undoable("export pool "+req.Name, []string{"sh", "-c", `zpool list -H -o name "$1" >/dev/null 2>&1 || exit 0; exec zpool export "$1"`, "sh", req.Name}, false)
 		})
 	}
 	return p

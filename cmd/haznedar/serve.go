@@ -113,6 +113,7 @@ func serve(ctx context.Context, stateDir string, args []string) error {
 	log.Info("haznedar is running", "version", app.Version, "listen", *listen, "tls", *tlsMode, "os", a.Host.OS.Pretty)
 	sdNotify("READY=1")
 	go watchdog(ctx)
+	go a.SnapshotScheduler(ctx)
 
 	select {
 	case <-ctx.Done():

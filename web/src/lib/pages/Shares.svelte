@@ -4,8 +4,10 @@
   import { follow } from '../jobs.svelte'
   import Dialog from '../components/Dialog.svelte'
   import ShareEditor from '../components/ShareEditor.svelte'
+  import Snapshots from '../components/Snapshots.svelte'
 
   let shares = $state<any[]>([]), pools = $state<any[]>([]), people = $state<{ users: any[]; groups: any[] }>({ users: [], groups: [] })
+  let snapsOf = $state<any>(null)
   let error = $state(''), editing = $state<any>(null), deleting = $state<any>(null), deleteData = $state(false), confirm = $state('')
 
   async function load() {
@@ -51,6 +53,7 @@
                 {#if s.smb?.timeMachine}<span class="badge b-muted">Time Machine</span>{/if}
               </td>
               <td class="actions"><button onclick={() => (editing = s)}>{t('Edit')}</button>
+                {#if s.dataset || s.subvolume}<button onclick={() => (snapsOf = s)}>{t('Snapshots')}</button>{/if}
                 <button class="danger" onclick={() => { deleting = s; deleteData = false; confirm = '' }}>{t('Delete…')}</button></td>
             </tr>
           {/each}
@@ -65,6 +68,8 @@
 {#if editing}
   <ShareEditor share={editing.isNew ? null : editing} {pools} {people} onclose={() => (editing = null)} onsaved={() => { editing = null; load() }} />
 {/if}
+
+{#if snapsOf}<Snapshots share={snapsOf} onclose={() => (snapsOf = null)} />{/if}
 
 {#if deleting}
   <Dialog title={t('Delete share {name}', { name: deleting.name })} onclose={() => (deleting = null)}>

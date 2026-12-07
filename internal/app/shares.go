@@ -80,7 +80,10 @@ func (a *App) DeleteShare(name string, deleteData bool, confirm, user string, wa
 		return nil, userErr("type the share's name to confirm that its files are deleted")
 	}
 	plan := shares.RemovePlan(s, deleteData, a.Host.OS.Family)
-	del := func() error { return a.shareColl().Delete(name) }
+	del := func() error {
+		a.forgetSnapshots(name)
+		return a.shareColl().Delete(name)
+	}
 	if wait {
 		return a.Jobs.Run(plan, user, del), nil
 	}

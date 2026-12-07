@@ -1,6 +1,8 @@
 <script lang="ts">
   import { api, list, bytes, errorText } from '../api'
   import { t } from '../i18n.svelte'
+  // lsblk reports PCI vendor ids (0x1af4) for virtual disks: not a name anyone knows.
+  const vendorOf = (d: any) => (d.vendor && !/^0x[0-9a-f]+$/i.test(d.vendor) ? d.vendor : '')
   import { follow } from '../jobs.svelte'
   import Health from '../components/Health.svelte'
   import Dialog from '../components/Dialog.svelte'
@@ -80,7 +82,7 @@
         {#each disks as d}
           <tr>
             <td><strong>{d.name}</strong><div class="muted mono small">{d.serial}</div></td>
-            <td>{d.vendor} {d.model}</td><td>{bytes(d.size)}</td><td>{d.kind}{d.transport ? ' · ' + d.transport : ''}</td>
+            <td>{vendorOf(d)} {d.model || ""}</td><td>{bytes(d.size)}</td><td>{t(d.kind)}{d.transport ? ' · ' + d.transport : ''}</td>
             <td><Health status={d.state} />{#if d.pool} <span class="muted">{t('pool {name}', { name: d.pool })}</span>{:else if d.reason}<div class="muted small">{d.reason}</div>{/if}</td>
             <td>{#if d.health?.available}<Health status={d.health.status} />{#if d.health.temperature} <span class="muted">{d.health.temperature} °C</span>{/if}{:else}<span class="muted small">{t('no SMART')}</span>{/if}</td>
             <td><button class="link" onclick={() => openSmart(d)}>{t('Details')}</button></td>
@@ -112,7 +114,7 @@
 {#if smart}
   <Dialog title={t('Disk {name}', { name: smart.disk.name })} onclose={() => { smart = null; testMsg = '' }} wide>
     <dl>
-      <dt>{t('Model')}</dt><dd>{smart.disk.vendor} {smart.disk.model}</dd>
+      <dt>{t('Model')}</dt><dd>{vendorOf(smart.disk)} {smart.disk.model || ""}</dd>
       <dt>{t('Serial')}</dt><dd class="mono">{smart.disk.serial}</dd>
       <dt>{t('Size')}</dt><dd>{bytes(smart.disk.size)}</dd>
       <dt>{t('Stable path')}</dt><dd class="mono">{smart.disk.byId || smart.disk.path}</dd>

@@ -265,8 +265,20 @@ func Usable(t, layout string, n int, s int64) int64 {
 	return 0
 }
 
-// Explain says in one sentence what a layout protects against.
-func Explain(layout string, n int) string {
+// Explain says in one sentence what a layout of type t protects against.
+func Explain(t, layout string, n int) string {
+	if t == TypeBtrfs {
+		// Btrfs RAID profiles count copies, not disks: raid1 keeps two copies however many
+		// disks there are (https://btrfs.readthedocs.io/en/latest/mkfs.btrfs.html, PROFILES).
+		switch layout {
+		case "raid1":
+			return "Two copies of everything, on different disks: any one disk can fail."
+		case "raid10":
+			return "Two copies, striped over the disks: any one disk can fail."
+		case "raid5", "raid6":
+			return "Parity RAID on Btrfs has a known write hole and is not recommended by its developers; use raid1 or raid1c3."
+		}
+	}
 	switch layout {
 	case "stripe", "raid0":
 		return "No protection: if any disk fails, everything in the pool is lost. Fastest and largest."

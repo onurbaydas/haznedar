@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/onurbaydas/haznedar/internal/jobs"
@@ -150,6 +151,42 @@ func viaDaemon(ctx context.Context, cmd string, args []string) error {
 		}
 		b, _, err := call("DELETE", "/api/v1/users/"+url.PathEscape(args[0]), nil)
 		return follow(b, err)
+	case "snapshots":
+		if len(args) < 1 {
+			return errors.New("snapshots needs a share name")
+		}
+		return show("/api/v1/shares/" + url.PathEscape(args[0]) + "/snapshots")
+	case "snapshot-take":
+		if len(args) < 1 {
+			return errors.New("snapshot-take needs a share name")
+		}
+		b, _, err := call("POST", "/api/v1/shares/"+url.PathEscape(args[0])+"/snapshots", map[string]any{"note": strings.Join(args[1:], " ")})
+		if err != nil {
+			return err
+		}
+		var r struct{ Name string }
+		_ = json.Unmarshal(b, &r)
+		fmt.Println(r.Name)
+		return nil
+	case "snapshot-delete":
+		if len(args) < 2 {
+			return errors.New("snapshot-delete needs a share and a snapshot name")
+		}
+		_, _, err := call("DELETE", "/api/v1/shares/"+url.PathEscape(args[0])+"/snapshots/"+url.PathEscape(args[1]), nil)
+		return err
+	case "snapshot-restore":
+		if len(args) < 2 {
+			return errors.New("snapshot-restore needs a share and a snapshot name")
+		}
+		b, _, err := call("POST", "/api/v1/shares/"+url.PathEscape(args[0])+"/snapshots/"+url.PathEscape(args[1])+"/restore", nil)
+		return follow(b, err)
+	case "snapshot-schedule":
+		v, err := body(1)
+		if err != nil {
+			return err
+		}
+		_, _, err = call("PUT", "/api/v1/shares/"+url.PathEscape(args[0])+"/snapshot-policy", v)
+		return err
 	case "uninstall":
 		return errors.New("stop the daemon first (systemctl stop haznedar), or run the uninstaller, which does both")
 	}

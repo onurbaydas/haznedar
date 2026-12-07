@@ -1,6 +1,9 @@
 package storage
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestValidate(t *testing.T) {
 	ok := PoolRequest{Name: "tank", Type: TypeZFS, Layout: "mirror", Disks: []string{"a", "b"}}
@@ -77,5 +80,14 @@ func TestRecommendKeepsChosenType(t *testing.T) {
 		if r.Type != c.typ || r.Layout != c.layout {
 			t.Errorf("%s with %d disks: got %s/%s, want %s/%s", c.typ, c.n, r.Type, r.Layout, c.typ, c.layout)
 		}
+	}
+}
+
+func TestExplainCountsBtrfsCopies(t *testing.T) {
+	if got := Explain(TypeBtrfs, "raid1", 3); !strings.Contains(got, "any one disk") {
+		t.Fatalf("Btrfs raid1 keeps two copies on any number of disks: %q", got)
+	}
+	if got := Explain(TypeMD, "raid1", 3); !strings.Contains(got, "2 of 3") {
+		t.Fatalf("md raid1 mirrors to every disk: %q", got)
 	}
 }

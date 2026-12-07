@@ -53,6 +53,9 @@
 </div>
 
 <style>
-  .tabs { display: flex; gap: 6px; flex-wrap: wrap; } .tabs .on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .tabs { display: flex; gap: 0; border-bottom: 1px solid var(--line); }
+  .tabs button { border: 0; background: none; height: 38px; padding: 0 16px; color: var(--muted); position: relative; }
+  .tabs button:hover:not(:disabled) { color: var(--text); }
+  .tabs .on { color: var(--text); } .tabs .on::after { content: ''; position: absolute; left: 16px; right: 16px; bottom: -1px; height: 2px; background: var(--accent); }
   .small { font-size: 12px; } .log { white-space: pre-wrap; background: var(--panel-2); padding: 10px; border-radius: var(--radius-sm); max-height: 60vh; overflow: auto; margin: 0; }
 </style>

@@ -11,6 +11,7 @@ import (
 
 	"github.com/onurbaydas/haznedar/internal/app"
 	"github.com/onurbaydas/haznedar/internal/shares"
+	"github.com/onurbaydas/haznedar/internal/snapshots"
 	"github.com/onurbaydas/haznedar/internal/storage"
 	"github.com/onurbaydas/haznedar/internal/users"
 )
@@ -101,6 +102,48 @@ func cli(ctx context.Context, stateDir, cmd string, args []string) error {
 			return err
 		}
 		return jobResult(a.DeleteUser(ctx, args[0], "root", true))
+	case "snapshots":
+		if err := need(1); err != nil {
+			return err
+		}
+		v, err := a.Snapshots(ctx, args[0])
+		if err != nil {
+			return err
+		}
+		return printJSON(v)
+	case "snapshot-take":
+		if err := need(1); err != nil {
+			return err
+		}
+		note := ""
+		if len(args) > 1 {
+			note = strings.Join(args[1:], " ")
+		}
+		name, err := a.TakeSnapshot(ctx, args[0], note)
+		if err == nil {
+			fmt.Println(name)
+		}
+		return err
+	case "snapshot-delete":
+		if err := need(2); err != nil {
+			return err
+		}
+		return a.DeleteSnapshot(ctx, args[0], args[1])
+	case "snapshot-restore":
+		if err := need(2); err != nil {
+			return err
+		}
+		return jobResult(a.RestoreSnapshot(ctx, args[0], args[1], "root", true))
+	case "snapshot-schedule":
+		if err := need(2); err != nil {
+			return err
+		}
+		var p snapshots.Policy
+		if err := readJSON(args[1], &p); err != nil {
+			return err
+		}
+		p.Share = args[0]
+		return a.SetSnapshotPolicy(p)
 	case "jobs":
 		return printJSON(a.Jobs.List(50))
 	case "ledger":

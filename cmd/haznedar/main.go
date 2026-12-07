@@ -35,6 +35,11 @@ Usage: haznedar <command> [arguments]
   shares                   shares
   share-save JSON          create or change a share
   share-delete NAME [--delete-data]
+  snapshots SHARE          a share's snapshots and schedule
+  snapshot-take SHARE [NOTE]
+  snapshot-delete SHARE SNAPSHOT
+  snapshot-restore SHARE SNAPSHOT   files back as in the snapshot (current state kept as a snapshot)
+  snapshot-schedule SHARE JSON      e.g. '{"keep":{"hourly":24,"daily":14,"weekly":8,"monthly":12}}'
   users                    users and groups
   user-create NAME         create a share user (password on stdin)
   user-delete NAME
