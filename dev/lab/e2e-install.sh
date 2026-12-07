@@ -34,7 +34,7 @@ job() { # job METHOD PATH JSON: start a job, wait for it, succeed if it worked
 }
 
 step "administrator account (the admin's own, before Haznedar)"
-$L ssh "$VM" "id hzadmin >/dev/null 2>&1 || { G=\$(getent group sudo >/dev/null && echo sudo || echo wheel); useradd -m -G \$G hzadmin; }; echo 'hzadmin:$PW' | chpasswd"
+$L ssh "$VM" "id hzadmin >/dev/null 2>&1 || { G=\$(getent group sudo >/dev/null && echo sudo || echo wheel); getent group \$G >/dev/null || groupadd -r \$G; useradd -m -G \$G hzadmin; }; echo 'hzadmin:$PW' | chpasswd"
 $L put "$VM" dev/lab/snapshot.sh /root/snapshot.sh
 $L ssh "$VM" 'sh /root/snapshot.sh /root/before.txt'
 

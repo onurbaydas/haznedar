@@ -16,6 +16,9 @@ real (virtual) machine; the test that proves it is named next to it.
 | Users and groups (system account + Samba password) | done | e2e |
 | Shares: SMB (ACLs, recycle bin, Time Machine, previous versions), NFS (squash/mapping) | done | e2e: SMB from host, NFS from a client VM |
 | Lab: throwaway VMs from cloud images, clean-uninstall snapshot diff | done | `dev/lab/lab.sh`, `dev/lab/snapshot.sh` |
+| Web API, daemon (TLS, PAM, CSRF, TOTP, tokens, root-only socket for the CLI) | done | `go test ./internal/api`; e2e-install on 9 systems |
+| Web interface (Svelte 5; overview, storage + pool wizard, shares, users, activity, settings; EN/TR) | done; browser review pending | svelte-check; served and used in e2e-install |
+| One-command install (`install.sh` → `haznedar install`, recorded in the ledger), release builds (glibc 2.28) | done; v0.1.0 published | e2e-install; real `curl … | sh` from GitHub on Debian 12 |
 
 ## Test log
 
@@ -27,6 +30,16 @@ real (virtual) machine; the test that proves it is named next to it.
 | 2026-12-07 | Ubuntu 24.04 | e2e-basic: ZFS raidz1 | 10/10 |
 | 2026-12-07 | Arch Linux (cloud image) | e2e-basic: Btrfs raid1 | 10/10 |
 | 2026-12-07 | openSUSE Tumbleweed (Minimal-VM, SELinux enforcing) | e2e-basic: Btrfs raid1c3 | 10/10 |
+
+| 2026-12-07 | Debian 12, Debian 13, Ubuntu 24.04, Ubuntu 26.04, Fedora 44, Rocky 10, AlmaLinux 9, Arch, openSUSE Tumbleweed | e2e-install: release binary via install.sh, PAM sign-in, API pool (recommended layout) + user + share, SMB, reboot, uninstall | 18/18 on each |
+| 2026-12-07 | Debian 12 | `curl -fsSL …/releases/latest/download/install.sh \| sh` from GitHub, then uninstall | works, nothing left |
+
+e2e-install checks: install answers on :8421; web interface and CSP header served; API refuses
+without sign-in, with a wrong password and for non-admins; PAM sign-in of a real account in
+sudo/wheel; CSRF token enforced; pool, user and share created through the API as jobs; SMB
+write; CLI works through the daemon's socket; service and pool back after a reboot; after
+`haznedar uninstall` the snapshot is identical to before (now also /usr/local, /var/lib/haznedar,
+/run/haznedar, /etc/haznedar).
 
 e2e-basic checks: pool online; share created; a failing change leaves the system exactly as
 before it (snapshot diff); SMB write from another machine; wrong SMB password refused; NFS
@@ -66,6 +79,15 @@ intact on the pool.
 - semanage rebuilds the binary SELinux policy (not byte-identical to the distribution's): the
   policy files are kept as one shared resource and restored, then `load_policy`, when the last
   label is removed. A failing change restores them through rollback-only snapshots.
+- Debian 13: the recommender chose ZFS, but only `zfsutils-linux` was installed and no module
+  was ever built. ZFS on Debian now installs the running kernel's headers and `zfs-dkms`; and
+  ZFS is no longer *recommended* where its module has to be compiled (D13).
+- Rocky 10: the OpenZFS release package enables the DKMS repository, which needs `dkms` from
+  EPEL. The RHEL family now uses the kABI-tracking kmod repository (D14).
+- Fedora 44: `smartmontools` pulls in `smartmontools-selinux`; removing its module rebuilds the
+  binary policy with different bytes although the module set is the original again. When the
+  module set equals the one before the install, the original compiled policy is restored (D15).
+- `releases/latest` on GitHub ignores pre-releases: release 0.x as regular releases.
 
 ## Decisions
 
@@ -139,3 +161,35 @@ Each decision: what, alternatives, why. Sources are linked where a fact was look
   /etc (and the account lists) around each install and first start, and on removal restores
   every file that is still exactly as the script left it. A file changed again since is left
   alone (it is someone else's change now).
+
+### D12 — Haznedar installs itself through its own ledger
+`haznedar install` copies the program to /usr/local/bin (no package manager writes there), writes
+/etc/pam.d/haznedar and the systemd unit (or OpenRC script), enables it and opens 8421/tcp, all
+as recorded changes of the owner `core`. `haznedar uninstall` therefore removes Haznedar itself
+with the same machinery and the same guarantees as everything else, then deletes its state
+directory. Alternatives: distribution packages (deb/rpm/…) — one per family and version to build,
+sign and host, and they would still not undo what Haznedar did at run time; a shell installer
+that writes the files — its changes would not be in the ledger. The unit is enabled but started
+only after the install transaction has released the state lock the daemon needs; a first install
+whose service does not answer is undone completely. Release binaries link only libc
+(GLIBC_2.3.2 symbols) and libpam, built in AlmaLinux 8, so one binary per architecture serves
+every glibc distribution. musl (Alpine) is not covered by this binary.
+
+### D13 — ZFS is recommended only where its module is prebuilt
+Ubuntu ships zfs.ko with its kernels and OpenZFS ships kABI kmods for RHEL, so ZFS is the
+recommended pool there. On Debian and Fedora the module is compiled by DKMS: minutes of
+building, and a kernel update can leave the pool unusable until it is rebuilt (Fedora kernels
+can even be newer than OpenZFS supports). There the recommendation is Btrfs, and ZFS stays one
+click away with that explained in the wizard.
+
+### D14 — RHEL family: OpenZFS kmod repository
+As in the OpenZFS RHEL guide: zfs-release is installed (recorded), and its repository file is
+switched from `[zfs]` (DKMS) to `[zfs-kmod]` as a recorded edit owned by the repository, so it is
+put back before zfs-release is removed and rpm leaves no .rpmsave.
+
+### D15 — SELinux policy outputs are compared by module set, not bytes
+Building the binary policy is not byte-reproducible. After a package removal, if
+`semodule --list-modules=full` equals its state before the install, the compiled files
+(/etc/selinux/…, /var/lib/selinux/*/active/*) are restored to their original bytes and the
+policy reloaded. If the module set differs (the admin added a module meanwhile), nothing is
+forced.
