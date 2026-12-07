@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/onurbaydas/haznedar/internal/sysrun"
 )
@@ -20,7 +21,10 @@ type Health struct {
 	Pending       int64           `json:"pending,omitempty"`
 	Uncorrectable int64           `json:"uncorrectable,omitempty"`
 	MediaErrors   int64           `json:"mediaErrors,omitempty"`
-	Raw           json.RawMessage `json:"raw,omitempty"` // full smartctl JSON for the expert view
+	LastTest      string          `json:"lastTest,omitempty"`    // "Short offline: Completed without error"
+	TestRunning   bool            `json:"testRunning,omitempty"` // a self-test is in progress
+	Standby       bool            `json:"standby,omitempty"`     // asleep: not read, so it was not woken
+	Raw           json.RawMessage `json:"raw,omitempty"`         // full smartctl JSON for the expert view
 }
 
 type smartJSON struct {
@@ -50,6 +54,42 @@ type smartJSON struct {
 			WhenFailed string `json:"when_failed"`
 		} `json:"table"`
 	} `json:"ata_smart_attributes"`
+	// Self-test logs, newest entry first (smartmontools ataprint.cpp / nvmeprint.cpp).
+	ATASelfTest struct {
+		Standard struct {
+			Table []struct {
+				Type struct {
+					String string `json:"string"`
+				} `json:"type"`
+				Status struct {
+					Value  int    `json:"value"`
+					String string `json:"string"`
+					Passed *bool  `json:"passed"` // absent for aborted tests
+				} `json:"status"`
+			} `json:"table"`
+		} `json:"standard"`
+	} `json:"ata_smart_self_test_log"`
+	ATAData struct {
+		SelfTest struct {
+			Status struct {
+				Value int `json:"value"`
+			} `json:"status"`
+		} `json:"self_test"`
+	} `json:"ata_smart_data"`
+	NVMeSelfTest *struct {
+		Current struct {
+			Value int `json:"value"`
+		} `json:"current_self_test_operation"`
+		Table []struct {
+			Code struct {
+				String string `json:"string"`
+			} `json:"self_test_code"`
+			Result struct {
+				Value  int    `json:"value"`
+				String string `json:"string"`
+			} `json:"self_test_result"`
+		} `json:"table"`
+	} `json:"nvme_self_test_log"`
 	NVMe *struct {
 		CriticalWarning         int   `json:"critical_warning"`
 		PercentageUsed          int   `json:"percentage_used"`
@@ -93,6 +133,24 @@ func parseSMART(b []byte) Health {
 			h.Problems = append(h.Problems, "attribute "+a.Name+" is below its failure threshold")
 		}
 	}
+	if t := s.ATASelfTest.Standard.Table; len(t) > 0 {
+		h.LastTest = t[0].Type.String + ": " + t[0].Status.String
+		if t[0].Status.Passed != nil && !*t[0].Status.Passed && t[0].Status.Value>>4 != 0xf {
+			h.Problems = append(h.Problems, "the last self-test failed ("+t[0].Status.String+")")
+		}
+	}
+	h.TestRunning = s.ATAData.SelfTest.Status.Value>>4 == 0xf
+	if st := s.NVMeSelfTest; st != nil {
+		h.TestRunning = h.TestRunning || st.Current.Value != 0
+		if len(st.Table) > 0 {
+			r := st.Table[0]
+			h.LastTest = r.Code.String + ": " + r.Result.String
+			// 5: fatal error, 6: unknown failed segment, 7: failed segments.
+			if r.Result.Value >= 5 && r.Result.Value <= 7 {
+				h.Problems = append(h.Problems, "the last self-test failed ("+r.Result.String+")")
+			}
+		}
+	}
 	if n := s.NVMe; n != nil {
 		h.WearPercent, h.MediaErrors = n.PercentageUsed, n.MediaErrors
 		if n.CriticalWarning != 0 {
@@ -131,6 +189,17 @@ func parseSMART(b []byte) Health {
 		if h.Status == "good" {
 			h.Status = "warning"
 		}
+	}
+	return h
+}
+
+// SMARTIfAwake is SMART without spinning up a sleeping disk (smartctl -n standby): a disk in
+// standby comes back with Standby set and Status "unknown".
+func SMARTIfAwake(ctx context.Context, r sysrun.Runner, dev string) Health {
+	res, _ := r.Run(ctx, sysrun.Cmd{Argv: []string{"smartctl", "-n", "standby", "-j", "-a", dev}})
+	h := parseSMART([]byte(res.Stdout))
+	if h.Status == "unknown" && res.Code == 2 && strings.Contains(res.Stdout, "STANDBY") {
+		h.Standby = true
 	}
 	return h
 }

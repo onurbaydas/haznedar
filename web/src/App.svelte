@@ -10,6 +10,7 @@
   import Shares from './lib/pages/Shares.svelte'
   import Users from './lib/pages/Users.svelte'
   import Activity from './lib/pages/Activity.svelte'
+  import Monitoring from './lib/pages/Monitoring.svelte'
   import Settings from './lib/pages/Settings.svelte'
 
   let user = $state<string | null>(null)
@@ -40,6 +41,7 @@
     { path: '/storage', label: 'Storage' },
     { path: '/shares', label: 'Shares' },
     { path: '/users', label: 'Users' },
+    { path: '/monitoring', label: 'Monitoring' },
     { path: '/activity', label: 'Activity' },
     { path: '/settings', label: 'Settings' },
   ]
@@ -93,6 +95,7 @@
     {:else if section === '/storage'}<Storage {system} />
     {:else if section === '/shares'}<Shares />
     {:else if section === '/users'}<Users />
+    {:else if section === '/monitoring'}<Monitoring />
     {:else if section === '/activity'}<Activity />
     {:else if section === '/settings'}<Settings {system} />
     {:else}<p>{t('Page not found.')} <button class="link" onclick={() => go('/')}>{t('Overview')}</button></p>{/if}

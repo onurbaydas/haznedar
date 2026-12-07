@@ -233,6 +233,16 @@ func btrfsStatus(ctx context.Context, r sysrun.Runner, s *PoolStatus) {
 			}
 		}
 	}
+	if sc, err := sysrun.Run(ctx, r, "btrfs", "scrub", "status", s.Mountpoint); err == nil {
+		s.Activity = btrfsScrubActivity(sc)
+		for _, l := range strings.Split(sc, "\n") {
+			if v, ok := strings.CutPrefix(strings.TrimSpace(l), "Error summary:"); ok {
+				if v = strings.TrimSpace(v); v != "" && v != "no errors found" {
+					s.Problems = append(s.Problems, "the last scrub found errors: "+v)
+				}
+			}
+		}
+	}
 	if u, err := sysrun.Run(ctx, r, "btrfs", "filesystem", "usage", "-b", s.Mountpoint); err == nil {
 		for _, l := range strings.Split(u, "\n") {
 			k, v, ok := strings.Cut(strings.TrimSpace(l), ":")
@@ -280,4 +290,48 @@ func lvmStatus(ctx context.Context, r sysrun.Runner, s *PoolStatus) {
 			}
 		}
 	}
+}
+
+// btrfsScrubActivity reads `btrfs scrub status`: "scrub 42%" while one runs.
+func btrfsScrubActivity(out string) string {
+	running := false
+	var done, total float64
+	for _, l := range strings.Split(out, "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(l), ":")
+		if !ok {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		switch k {
+		case "Status":
+			running = v == "running"
+		case "Bytes scrubbed":
+			done = parseSize(strings.Fields(v + " 0")[0])
+		case "Total to scrub":
+			total = parseSize(v)
+		}
+	}
+	if !running {
+		return ""
+	}
+	if total > 0 && done > 0 {
+		return fmt.Sprintf("scrub %.0f%%", 100*done/total)
+	}
+	return "scrub in progress"
+}
+
+// parseSize reads btrfs-progs sizes: 1.50GiB, 300.00MiB, 4096 (bytes).
+func parseSize(s string) float64 {
+	units := []struct {
+		suffix string
+		mult   float64
+	}{{"TiB", 1 << 40}, {"GiB", 1 << 30}, {"MiB", 1 << 20}, {"KiB", 1 << 10}, {"B", 1}}
+	for _, u := range units {
+		if n, ok := strings.CutSuffix(s, u.suffix); ok {
+			f, _ := strconv.ParseFloat(n, 64)
+			return f * u.mult
+		}
+	}
+	f, _ := strconv.ParseFloat(s, 64)
+	return f
 }

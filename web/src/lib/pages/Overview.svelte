@@ -53,8 +53,8 @@
     <div class="grid cols-2">
       <section class="panel">
         <h2>{t('Health')}</h2>
-        {#if problems.length}{#each problems as p}<div class="notice warn">{p}</div>{/each}
-        {:else}<div class="healthy"><span class="ring" aria-hidden="true"></span><div><strong>{t('Everything looks healthy.')}</strong><div class="muted">{t('Pools, disks and capacity are checked on every visit.')}</div></div></div>{/if}
+        {#if problems.length}{#each problems as p}<div class="notice warn">{p}</div>{/each}<p class="small"><a href="#/monitoring">{t('Alerts and maintenance')}</a></p>
+        {:else}<div class="healthy"><span class="ring" aria-hidden="true"></span><div><strong>{t('Everything looks healthy.')}</strong><div class="muted">{t('Pools, disks and capacity are also checked every few minutes in the background.')} <a href="#/monitoring">{t('Alerts and maintenance')}</a></div></div></div>{/if}
       </section>
       <section class="panel">
         <h2>{t('Pools')}</h2>

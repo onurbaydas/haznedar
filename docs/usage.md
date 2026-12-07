@@ -8,7 +8,7 @@ undoes all the steps before it.
 | | |
 |---|---|
 | ![Storage](assets/screenshots/storage.png) | ![New pool](assets/screenshots/pool-wizard.png) |
-| ![Snapshots](assets/screenshots/snapshots.png) | ![Dark theme](assets/screenshots/overview-dark.png) |
+| ![Snapshots](assets/screenshots/snapshots.png) | ![Monitoring](assets/screenshots/monitoring.png) |
 
 ## Overview
 
@@ -116,6 +116,73 @@ haznedar snapshot-schedule family '{"keep":{"hourly":24,"daily":14,"weekly":8,"m
 haznedar snapshot-restore family hz-2026-12-07_11.05.09
 haznedar snapshot-delete family hz-2026-12-07_11.05.09
 ```
+
+## Monitoring
+
+Haznedar looks at every pool every five minutes and at every disk's SMART data every 30 minutes.
+Disks that are asleep are not woken up for it (`smartctl -n standby`); their last reading stays.
+
+**Open problems** are what needs attention now:
+
+| Problem | Severity |
+|---|---|
+| A pool is degraded, faulted, unavailable or not mounted | critical |
+| A pool is 95 % full or more | critical |
+| A pool is 85 % full or more | warning |
+| A working pool reports errors (ZFS data errors, Btrfs error counters, a RAID check's mismatches) | warning |
+| SMART: the disk predicts its own failure | critical |
+| SMART: reallocated, pending or uncorrectable sectors, NVMe media errors or used-up spare blocks, a failed self-test, a temperature of 60 °C or more | warning |
+
+A rebuilding pool is not a problem (its progress shows on the Storage page), and neither is an
+encrypted pool waiting for its passphrase.
+
+**Notifications** go out when a problem appears, when a warning becomes critical, and (if you
+want) when it is resolved; critical problems are repeated every day (or 6/12 hours, a week,
+never) until they are fixed. Channels:
+
+- **E-mail** through your mail provider or a relay (STARTTLS on 587, TLS on 465, or a local
+  relay without encryption; a password is never sent unencrypted).
+- **ntfy** (to your phone; an access token is optional), **Gotify** (application token),
+  **Slack, Mattermost, Rocket.Chat** and **Discord** (incoming webhook address), or Haznedar's
+  own **JSON** for anything else:
+
+```json
+{"source": "haznedar", "host": "nas", "time": "2026-12-07T10:00:00Z", "event": "opened",
+ "severity": "warning", "title": "[nas] pool tank: The pool is 86% full.",
+ "issues": [{"id": "pool:tank:full", "severity": "warning", "subject": "pool tank", "text": "The pool is 86% full."}],
+ "text": "pool tank: The pool is 86% full."}
+```
+
+*Send a test message* checks every channel at once. A message that cannot be delivered is
+retried at the next check, and the page shows why it failed.
+
+**Maintenance** runs at night (02:00 by default):
+
+- a short SMART self-test every week and a long one every month on every disk that has SMART;
+- a scrub every month for ZFS, Btrfs and Linux RAID pools: it reads every block and repairs what
+  it can from the other copy. Where the system already scrubs a pool on its own schedule (mdadm's
+  `mdcheck_start.timer` or `raid-check.timer`, the `zfsutils-linux` cron job on Debian and
+  Ubuntu, a `btrfs-scrub@` timer), Haznedar leaves it to the system and says so.
+
+*Scrub now* starts one at once. A degraded pool is never scrubbed automatically.
+
+**Prometheus**: `https://<server>:8421/metrics` with an API token as a bearer token. It publishes
+pool size, used and free space and health; disk SMART health, temperature, power-on hours, bad
+sectors and wear; and the number of open problems. Values come from the last check, so scraping
+never runs smartctl.
+
+```yaml
+scrape_configs:
+  - job_name: haznedar
+    scheme: https
+    tls_config: { insecure_skip_verify: true }   # or ca_file with the server's certificate
+    authorization: { credentials: hzt_… }
+    static_configs: [{ targets: ['nas.example.com:8421'] }]
+```
+
+From the command line: `haznedar alerts` (check now, list problems), `haznedar alerts-test`,
+`haznedar monitor`, `haznedar notify-set JSON`, `haznedar maintenance-set JSON`,
+`haznedar scrub POOL`, `haznedar metrics`.
 
 ## Activity
 

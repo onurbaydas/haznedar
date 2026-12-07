@@ -327,7 +327,7 @@ func CheckDisksUsable(ctx context.Context, r sysrun.Runner, names []string, eras
 		}
 		switch d.State {
 		case DiskInUse, DiskMember:
-			return nil, fmt.Errorf("disk %s cannot be used: it %s", n, strings.TrimPrefix(d.Reason, "it "))
+			return nil, fmt.Errorf("disk %s cannot be used: %s", n, d.Reason)
 		case DiskData:
 			if !confirmed[n] {
 				return nil, fmt.Errorf("disk %s %s; confirm that everything on it may be erased", n, d.Reason)

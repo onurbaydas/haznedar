@@ -40,6 +40,13 @@ Usage: haznedar <command> [arguments]
   snapshot-delete SHARE SNAPSHOT
   snapshot-restore SHARE SNAPSHOT   files back as in the snapshot (current state kept as a snapshot)
   snapshot-schedule SHARE JSON      e.g. '{"keep":{"hourly":24,"daily":14,"weekly":8,"monthly":12}}'
+  alerts                   check now and list open problems
+  alerts-test              send a test message to the configured e-mail and webhooks
+  monitor                  open problems, history, notification and maintenance settings
+  notify-set JSON          e-mail/webhook settings, e.g. '{"webhooks":[{"name":"phone","url":"https://ntfy.sh/x","format":"ntfy"}],"minSeverity":"warning","remindHours":24,"resolved":true}'
+  maintenance-set JSON     e.g. '{"smartShort":"weekly","smartLong":"monthly","scrub":"monthly","hour":2}'
+  metrics                  the Prometheus metrics (also at https://HOST:8421/metrics with an API token)
+  scrub POOL               check every block of a pool now (ZFS, Btrfs, Linux RAID)
   users                    users and groups
   user-create NAME         create a share user (password on stdin)
   user-delete NAME

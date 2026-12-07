@@ -187,6 +187,51 @@ func viaDaemon(ctx context.Context, cmd string, args []string) error {
 		}
 		_, _, err = call("PUT", "/api/v1/shares/"+url.PathEscape(args[0])+"/snapshot-policy", v)
 		return err
+	case "alerts":
+		b, _, err := call("POST", "/api/v1/monitor/check", nil)
+		if err != nil {
+			return err
+		}
+		var v struct {
+			Open json.RawMessage `json:"open"`
+		}
+		if err := json.Unmarshal(b, &v); err != nil {
+			return err
+		}
+		var out any
+		_ = json.Unmarshal(v.Open, &out)
+		return printJSON(out)
+	case "monitor":
+		return show("/api/v1/monitor")
+	case "notify-set", "maintenance-set":
+		v, err := body(0)
+		if err != nil {
+			return err
+		}
+		path := "/api/v1/monitor/notify"
+		if cmd == "maintenance-set" {
+			path = "/api/v1/monitor/maintenance"
+		}
+		_, _, err = call("PUT", path, v)
+		return err
+	case "metrics":
+		b, _, err := call("GET", "/metrics", nil)
+		if err == nil {
+			_, err = os.Stdout.Write(b)
+		}
+		return err
+	case "alerts-test":
+		_, _, err := call("POST", "/api/v1/monitor/notify/test", nil)
+		if err == nil {
+			fmt.Println("sent")
+		}
+		return err
+	case "scrub":
+		if len(args) < 1 {
+			return errors.New("scrub needs a pool name")
+		}
+		_, _, err := call("POST", "/api/v1/pools/"+url.PathEscape(args[0])+"/scrub", nil)
+		return err
 	case "uninstall":
 		return errors.New("stop the daemon first (systemctl stop haznedar), or run the uninstaller, which does both")
 	}

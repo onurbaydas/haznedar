@@ -18,13 +18,13 @@ implemented and passed on real VMs ([support](support.md), [progress](../PROGRES
 | NFS | per-client access, squash and user mapping, Kerberos flavours, sync |
 | Snapshots | ZFS and Btrfs; schedules with retention; manual; restore with safety snapshot |
 | Users | share users and groups, SMB passwords |
+| Monitoring | open problems for pools and disks; e-mail, ntfy, Gotify, Slack/Mattermost/Rocket.Chat, Discord and JSON alerts with reminders and resolutions; scheduled SMART self-tests and scrubs (leaving the system's own schedules alone); Prometheus metrics |
 | Interface | web UI (English, Turkish; light and dark), CLI, REST API with tokens; PAM sign-in, TOTP, CSRF protection |
 
 ## In progress, in this order
 
 | Area | Plan |
 |---|---|
-| Health monitoring and alerts | scheduled SMART tests and scrubs; e-mail and webhook alerts for failing disks, degraded pools, full pools; Prometheus metrics |
 | Replication | ZFS send/receive and Btrfs send/receive to another Haznedar or any SSH host, scheduled, incremental |
 | Backup | restic to local disks, SFTP, S3 and other restic back ends, with schedules, retention and restore |
 | Cloud sync | rclone to and from cloud storage (S3, Backblaze B2, Google Drive, OneDrive, Dropbox, …) |

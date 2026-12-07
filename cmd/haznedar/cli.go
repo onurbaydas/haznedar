@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/onurbaydas/haznedar/internal/app"
+	"github.com/onurbaydas/haznedar/internal/monitor"
 	"github.com/onurbaydas/haznedar/internal/shares"
 	"github.com/onurbaydas/haznedar/internal/snapshots"
 	"github.com/onurbaydas/haznedar/internal/storage"
@@ -144,6 +145,38 @@ func cli(ctx context.Context, stateDir, cmd string, args []string) error {
 		}
 		p.Share = args[0]
 		return a.SetSnapshotPolicy(p)
+	case "alerts":
+		if err := a.CheckNow(ctx, true); err != nil {
+			return err
+		}
+		return printJSON(a.Monitor(ctx).Open)
+	case "alerts-test":
+		return a.TestNotification(ctx)
+	case "monitor":
+		return printJSON(a.Monitor(ctx))
+	case "notify-set":
+		if err := need(1); err != nil {
+			return err
+		}
+		var v monitor.Settings
+		if err := readJSON(args[0], &v); err != nil {
+			return err
+		}
+		return a.SaveNotifySettings(v)
+	case "maintenance-set":
+		if err := need(1); err != nil {
+			return err
+		}
+		var v monitor.Maintenance
+		if err := readJSON(args[0], &v); err != nil {
+			return err
+		}
+		return a.SaveMaintenance(v)
+	case "scrub":
+		if err := need(1); err != nil {
+			return err
+		}
+		return a.Scrub(ctx, args[0])
 	case "jobs":
 		return printJSON(a.Jobs.List(50))
 	case "ledger":

@@ -19,6 +19,7 @@ real (virtual) machine; the test that proves it is named next to it.
 | Web API, daemon (TLS, PAM, CSRF, TOTP, tokens, root-only socket for the CLI) | done | `go test ./internal/api`; e2e-install on 9 systems |
 | Web interface (Svelte 5; overview, storage + pool wizard, shares, snapshots, users, activity, settings; EN/TR; light/dark) | done | svelte-check; reviewed in headless Chrome (`dev/shots/shoot.mjs`), screenshots in `docs/assets/screenshots/` |
 | Snapshots (ZFS, Btrfs): manual, hourly/daily/weekly/monthly schedules with retention, restore with a safety snapshot, Windows "Previous Versions" | done | `go test ./internal/snapshots`; `dev/lab/e2e-snapshots.sh` |
+| Monitoring: open problems, e-mail/ntfy/Gotify/Slack/Discord/JSON alerts with reminders and resolutions, scheduled SMART self-tests and scrubs (system schedules detected), Prometheus metrics | done | `go test ./internal/monitor`; `dev/lab/e2e-monitor.sh` |
 | Brand: logo, colours (smoke + green, WCAG AA contrast checked) | done | `docs/brand/` |
 | Documentation (install, usage, support matrix, architecture, features, security policy, contributing) | done | `docs/` |
 | One-command install (`install.sh` → `haznedar install`, recorded in the ledger), release builds (glibc 2.28) | done; v0.1.0 published | e2e-install; real `curl … | sh` from GitHub on Debian 12 |
@@ -37,6 +38,7 @@ real (virtual) machine; the test that proves it is named next to it.
 | 2026-12-07 | Debian 12, Debian 13, Ubuntu 24.04, Ubuntu 26.04, Fedora 44, Rocky 10, AlmaLinux 9, Arch, openSUSE Tumbleweed | e2e-install: release binary via install.sh, PAM sign-in, API pool (recommended layout) + user + share, SMB, reboot, uninstall | 18/18 on each |
 | 2026-12-07 | Debian 12 | `curl -fsSL …/releases/latest/download/install.sh \| sh` from GitHub, then uninstall | works, nothing left |
 | 2026-12-07 | Debian 13 (Btrfs raid1), Ubuntu 24.04 (ZFS raidz1) | e2e-snapshots: take, list, scheduled run + prune, restore after deleting/changing files, safety snapshot, share removal removes its snapshots | 9/9 on each |
+| 2026-12-07 | Debian 12 (Btrfs raid1), Ubuntu 26.04 (ZFS mirror), Ubuntu 24.04 (mdadm RAID 1 + ext4) | e2e-monitor: test e-mail, ntfy and JSON webhook; pool over 90 % → warning e-mailed and pushed, metrics, resolution; disk removed (ZFS offline, mdadm fail) → critical, urgent push, metrics, resolution on rebuild; scrub; system scrub schedule detected (Btrfs: none, ZFS: /etc/cron.d/zfsutils-linux, mdadm: mdcheck_start.timer); /metrics refused without a token; uninstall | all pass, system identical after uninstall |
 
 e2e-install checks: install answers on :8421; web interface and CSP header served; API refuses
 without sign-in, with a wrong password and for non-admins; PAM sign-in of a real account in
@@ -95,6 +97,9 @@ intact on the pool.
 - Removing a pool with "destroy data" ran `zpool destroy` after the step that forgets the pool
   had already exported it: destroy now runs first, forgetting last; the export undo tolerates a
   pool that no longer exists.
+- The disk refusal message read "it ZFS pool member": reasons are shown as they are now.
+- Lab: filling a test pool with real data filled the lab host's disk and paused every VM; the
+  test reserves space instead (fallocate, ZFS refreservation), which writes nothing.
 - Btrfs restore copied nothing when a changed file kept its size and modification second:
   restore uses `rsync --checksum`.
 - The layout text claimed Btrfs raid1 on 3 disks survives 2 failures (that is mdadm/ZFS
@@ -204,3 +209,23 @@ Building the binary policy is not byte-reproducible. After a package removal, if
 (/etc/selinux/…, /var/lib/selinux/*/active/*) are restored to their original bytes and the
 policy reloaded. If the module set differs (the admin added a module meanwhile), nothing is
 forced.
+
+### D16 — Monitoring: Haznedar's own checks, the system's own scrub schedules, no extra daemons
+Alternatives weighed: smartd (smartmontools) for SMART alerts, ZED (ZFS event daemon),
+mdadm --monitor, and a Prometheus node exporter. Each covers one layer with its own mail
+configuration, and smartd/ZED would be more services to install, configure and undo. Haznedar
+instead reads what it already reads for the web interface (pool status, `smartctl -j`) every
+five minutes (SMART every 30, with `-n standby` so sleeping disks stay asleep), keeps a list of
+open problems keyed so that the same problem is not announced twice, and sends through its own
+channels (SMTP with Go's net/smtp; ntfy, Gotify, Slack-compatible, Discord and JSON webhooks).
+Nothing is installed for it and nothing is written outside the state directory.
+
+Self-tests and scrubs run from the daemon at night. The distributions already schedule some
+checks, read from their packages: mdadm ships `mdcheck_start.timer` (Debian 13, Ubuntu,
+openSUSE; enabled), `raid-check.timer` (RHEL family, Fedora; enabled by preset) or
+`/etc/cron.d/mdadm` (Debian 12); zfsutils-linux on Debian/Ubuntu ships `/etc/cron.d/zfsutils-linux`
+(scrub on the second Sunday of the month, opt-out per pool with `org.debian:periodic-scrub`);
+nothing scrubs Btrfs by default (Arch's `btrfs-scrub@.timer` and openSUSE's btrfsmaintenance are
+off or absent). Haznedar does not scrub a pool the system already scrubs, and says which unit
+does. smartctl's JSON field names for self-test logs were read from smartmontools' source
+(ataprint.cpp, nvmeprint.cpp).

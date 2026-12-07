@@ -91,3 +91,17 @@ func TestExplainCountsBtrfsCopies(t *testing.T) {
 		t.Fatalf("md raid1 mirrors to every disk: %q", got)
 	}
 }
+
+func TestBtrfsScrubActivity(t *testing.T) {
+	running := "UUID: x\nScrub started:    Mon Dec  7 17:34:39 2026\nStatus:           running\nTotal to scrub:   601.03MiB\nBytes scrubbed:   300.51MiB  (50.00%)\nError summary:    no errors found\n"
+	if got := btrfsScrubActivity(running); got != "scrub 50%" {
+		t.Fatalf("running: %q", got)
+	}
+	done := "UUID: x\nStatus:           finished\nTotal to scrub:   601.05MiB\nError summary:    no errors found\n"
+	if got := btrfsScrubActivity(done); got != "" {
+		t.Fatalf("finished: %q", got)
+	}
+	if got := btrfsScrubActivity("UUID: x\n\tno stats available\nTotal to scrub:   601.03MiB\n"); got != "" {
+		t.Fatalf("never run: %q", got)
+	}
+}
