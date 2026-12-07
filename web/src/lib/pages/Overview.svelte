@@ -60,7 +60,7 @@
         <h2>{t('Pools')}</h2>
         {#each pools as p}
           <div class="pool">
-            <div class="row"><strong>{p.name}</strong><Health status={p.health} /><span class="spacer"></span><span class="muted num">{bytes(p.used)} / {bytes(p.size)}</span></div>
+            <div class="row"><strong>{p.name}</strong><Health status={p.health} /><span class="spacer"></span><span class="muted tnum">{bytes(p.used)} / {bytes(p.size)}</span></div>
             <div class="bar" class:warn={p.size && p.used / p.size > 0.85} role="meter" aria-valuemin="0" aria-valuemax={p.size} aria-valuenow={p.used} aria-label={p.name}><i style="width:{p.size ? Math.min(100, p.used / p.size * 100) : 0}%"></i></div>
           </div>
         {:else}<p class="muted">{t('No pools yet.')} <a href="#/storage">{t('Create a storage pool from your disks')}</a></p>{/each}
@@ -92,6 +92,6 @@
   li.done .num { background: var(--panel-2); color: var(--ok); }
   .healthy { display: flex; gap: 14px; align-items: center; }
   .ring { width: 14px; height: 14px; background: var(--ok); box-shadow: 0 0 0 5px var(--ok-bg); flex: none; margin: 0 4px; }
-  .pool { padding: 8px 0 12px; } .pool .bar { margin-top: 8px; } .num { font-variant-numeric: tabular-nums; }
+  .pool { padding: 8px 0 12px; } .pool .bar { margin-top: 8px; } .tnum { font-variant-numeric: tabular-nums; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 24px; margin: 0; } dt { color: var(--muted); } dd { margin: 0; }
 </style>

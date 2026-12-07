@@ -2,10 +2,10 @@
    Every color, size and motion value of the interface comes from here. */
 :root {
   --bg: #f4f5f4; --panel: #ffffff; --panel-2: #f0f2f1; --line: #e1e4e2; --line-strong: #cdd2cf;
-  --text: #1c1f21; --muted: #6b7470; --faint: #9aa29e;
+  --text: #1c1f21; --muted: #5f6864; --faint: #9aa29e;
   --smoke: #22272a; --smoke-2: #2c3236; --smoke-line: #3a4146; --smoke-text: #e9ecea; --smoke-muted: #9aa5a0;
-  --accent: #1e8a5a; --accent-2: #18764c; --accent-soft: #e4f3ea; --accent-ink: #ffffff; --accent-bright: #34c17f;
-  --ok: #1e8a5a; --warn: #b26b00; --bad: #c4302b; --info: #2a66b0;
+  --accent: #187a4e; --accent-2: #136640; --accent-soft: #e4f3ea; --accent-ink: #ffffff; --accent-bright: #34c17f;
+  --ok: #187a4e; --warn: #9a5c00; --bad: #c4302b; --info: #2a66b0;
   --ok-bg: #e4f3ea; --warn-bg: #fdf1dc; --bad-bg: #fbe6e4; --info-bg: #e5eef9;
   --radius: 0; --radius-sm: 0;
   --shadow: none; --shadow-pop: 0 24px 60px rgba(17, 20, 22, .22), 0 2px 8px rgba(17, 20, 22, .08);

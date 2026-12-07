@@ -29,4 +29,6 @@ await js(`fetch('/api/v1/auth/login',{method:'POST',headers:{'Content-Type':'app
 for (const [h, n] of [['#/', 'overview'], ['#/storage', 'storage'], ['#/shares', 'shares'], ['#/users', 'users'], ['#/activity', 'activity'], ['#/settings', 'settings']]) { await go(h, 1800); await shot(n) }
 await go('#/storage', 1800)
 await js(`[...document.querySelectorAll('button')].find(b=>/New pool|Yeni havuz/.test(b.textContent))?.click()`); await sleep(1500); await shot('pool-wizard')
+await go('#/shares', 1800)
+await js(`[...document.querySelectorAll('button')].filter(b=>/^(Snapshots|Anlık görüntüler)$/.test(b.textContent.trim())).pop()?.click()`); await sleep(1800); await shot('snapshots')
 ws.close(); chrome.kill()

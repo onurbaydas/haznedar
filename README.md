@@ -1,4 +1,9 @@
-# Haznedar
+<p align="center"><img src="docs/assets/logo.svg" alt="Haznedar" width="320"></p>
+
+<p align="center"><b>Storage manager for the Linux you already run.</b><br>
+<a href="docs/install.md">Install</a> · <a href="docs/support.md">Supported systems</a> · <a href="docs/usage.md">Using it</a> · <a href="docs/architecture.md">How it works</a> · <a href="SECURITY.md">Security</a></p>
+
+<p align="center"><img src="docs/assets/screenshots/overview.png" alt="Overview page" width="860"></p>
 
 **Storage manager for the Linux you already run.** Haznedar turns an existing Linux server into
 a NAS without reinstalling or reshaping it: disks, pools, shares and users from one web
@@ -34,6 +39,9 @@ sudo haznedar uninstall
   disks, every option for those who want them.
 - **Shares**: SMB (Windows, macOS incl. Time Machine, recycle bin, previous versions) and NFS,
   with per-user and per-group access through POSIX ACLs, size limits, SELinux labels.
+- **Snapshots** of shares on ZFS and Btrfs: hourly/daily/weekly/monthly schedules with retention,
+  manual snapshots, Windows "Previous Versions", and a restore that first snapshots the current
+  state so it can be undone.
 - **Users and groups** for the shares.
 - **Every change is a transaction**: a step that fails rolls back everything before it; a crash
   is rolled back on the next start; the Activity page lists every change made to the system.

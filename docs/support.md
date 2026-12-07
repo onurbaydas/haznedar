@@ -1,0 +1,75 @@
+# Supported systems
+
+Haznedar is only called *supported* on a system after the full install test
+(`dev/lab/e2e-install.sh`) passed there on a real virtual machine, built from the distribution's
+own cloud image. The test installs the release binary with the one-command installer, signs in
+through PAM with a real account, creates a pool, a user and an SMB share through the API, writes
+to the share from another machine, reboots, uninstalls, and then compares the system with a
+snapshot taken before the install: every package, every file in `/etc` (by hash), unit files,
+running services, mounts, firewall rules, users and groups, `/usr/local` and Haznedar's own
+directories must be identical. The dates and results are in [PROGRESS.md](../PROGRESS.md).
+
+## Supported (tested)
+
+| System | Version | Architecture | Pool recommended to new users | Notes |
+|---|---|---|---|---|
+| Debian | 12, 13 | amd64 | Btrfs | ZFS selectable: compiled with DKMS (contrib) — see below |
+| Ubuntu | 24.04 LTS, 26.04 LTS | amd64 | ZFS | ZFS module ships with Ubuntu's kernels |
+| Fedora | 44 | amd64 | Btrfs | SELinux enforcing |
+| Rocky Linux | 10 | amd64 | ZFS | OpenZFS kABI kmod repository; SELinux enforcing |
+| AlmaLinux | 9 | amd64 | ZFS | OpenZFS kABI kmod repository; SELinux enforcing |
+| Arch Linux | rolling (2026-12) | amd64 | Btrfs | ZFS not available (AUR only) |
+| openSUSE Tumbleweed | rolling (2026-12) | amd64 | Btrfs | Minimal-VM image needs `kernel-default` for RAID (explained before anything changes) |
+
+## What decides support
+
+- **Linux with glibc.** The release binary is built against glibc 2.28 and only uses symbols up
+  to GLIBC_2.3.2, plus `libpam.so.0`, which every distribution above installs by default.
+- **systemd** (all systems above). OpenRC is implemented in the platform layer but has not passed
+  the install test yet, so no OpenRC system is listed.
+- **A package manager Haznedar knows**: apt, dnf, zypper, pacman (apk is implemented, untested).
+  Haznedar installs what a feature needs through it and removes it again on uninstall.
+- **amd64.** arm64 builds are prepared (`ARCHES=arm64 scripts/release.sh`) but no arm64 machine
+  has passed the test yet.
+
+## Not yet tested (may work, not claimed)
+
+Debian 11, Ubuntu 22.04, RHEL/Rocky/Alma 8, Fedora 43, CentOS Stream 9/10, openSUSE Leap 15.6/16,
+Linux Mint, Proxmox VE (Debian-based; it manages storage itself, so Haznedar should only be used on
+disks Proxmox does not use). They are next on the test list; until a system passes, the installer
+does not refuse it, but it is not listed above.
+
+## Not supported, and why
+
+| System | Reason |
+|---|---|
+| Alpine Linux (and other musl systems) | The release binary needs glibc; Alpine does not use PAM by default, which Haznedar signs in with. A musl build with a non-PAM sign-in is planned. |
+| Immutable systems (Fedora Silverblue/CoreOS, openSUSE MicroOS, SteamOS, NixOS) | Packages cannot be installed and removed in place (rpm-ostree needs a reboot, Nix configures declaratively), so Haznedar cannot make and undo its changes the way it guarantees. |
+| Containers (Docker, LXC, Podman) | No access to block devices; Haznedar detects this and offers no pool types. |
+| FreeBSD, TrueNAS CORE | A different storage stack (GEOM, base-system ZFS), init system and package manager. It would need its own platform layer; not planned before Linux support is complete. |
+| macOS | Not a server operating system for this purpose: no ZFS/Btrfs/mdadm, and Apple controls file sharing settings. |
+| Windows | No POSIX permissions, Samba or Linux RAID; storage is managed with Storage Spaces. WSL has no access to physical disks. |
+| 32-bit x86 | No current distribution ships 32-bit server images for the systems above; OpenZFS does not support it. |
+
+## Pool types per system
+
+| | ZFS | Btrfs | Linux RAID (mdadm) | LVM thin | Single disk | Encryption (LUKS2) |
+|---|---|---|---|---|---|---|
+| Debian | DKMS (`zfs-dkms`, contrib): selectable, not recommended | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Ubuntu | ✓ (in the kernel) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Fedora | DKMS (OpenZFS repository): selectable, not recommended; new Fedora kernels can be ahead of OpenZFS | ✓ | ✓ | ✓ | ✓ | ✓ |
+| RHEL family | ✓ (OpenZFS kmod) | — (RHEL has no Btrfs) | ✓ | ✓ | ✓ | ✓ |
+| Arch | — (AUR only, Haznedar does not build from the AUR) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| openSUSE | — (only in an unofficial repository without signed modules) | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+Tested pool types so far: mdadm RAID 5 with ext4 (Debian 13) and XFS (Rocky 10), ZFS raidz1
+(Ubuntu 24.04) and mirror (Ubuntu 24.04/26.04, Rocky 10, AlmaLinux 9), Btrfs raid1 and raid1c3.
+LVM thin, single-disk, encrypted pools and ZFS through DKMS are implemented and have their own
+tests pending.
+
+Why ZFS is not recommended where it is compiled: the build takes minutes, and after a kernel
+update the pool cannot be used until the module has been rebuilt for the new kernel (a Fedora
+kernel can even be newer than the newest OpenZFS supports). Sources:
+[OpenZFS: Debian](https://openzfs.github.io/openzfs-docs/Getting%20Started/Debian/),
+[OpenZFS: RHEL-based](https://openzfs.github.io/openzfs-docs/Getting%20Started/RHEL-based%20distro/),
+[OpenZFS: Fedora](https://openzfs.github.io/openzfs-docs/Getting%20Started/Fedora/).

@@ -35,7 +35,7 @@ export const tr: Record<string, string> = {
   'Disks and details': 'Diskler ve ayrıntılar', 'Disk': 'Disk', 'State': 'Durum',
   'No pools yet. A pool joins one or more disks into one storage space, with protection against disk failure when there are two or more.':
     'Henüz havuz yok. Havuz, bir veya daha fazla diski tek bir depolama alanında birleştirir; iki veya daha fazla diskle disk arızasına karşı koruma sağlar.',
-  'Model': 'Model', 'Size': 'Boyut', 'Type': 'Tür', 'Use': 'Kullanım', 'pool {name}': '{name} havuzu', 'no SMART': 'SMART yok', 'Details': 'Ayrıntılar',
+  'Model': 'Model', 'Size': 'Boyut', 'Type': 'Tür', 'Use': 'Kullanım', 'pool {name}': '{name} havuzu', 'In pool {name}': '{name} havuzunda', 'no SMART': 'SMART yok', 'Details': 'Ayrıntılar',
   'Remove pool {name}': '{name} havuzunu kaldır', 'Stop using it, keep the data': 'Kullanmayı bırak, verileri koru',
   'The pool is unmounted and Haznedar forgets it. The disks keep everything; the pool can be adopted again later.':
     'Havuz ayrılır ve Haznedar onu unutur. Disklerdeki her şey yerinde kalır; havuz daha sonra yeniden sahiplenilebilir.',

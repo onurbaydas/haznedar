@@ -17,7 +17,10 @@ real (virtual) machine; the test that proves it is named next to it.
 | Shares: SMB (ACLs, recycle bin, Time Machine, previous versions), NFS (squash/mapping) | done | e2e: SMB from host, NFS from a client VM |
 | Lab: throwaway VMs from cloud images, clean-uninstall snapshot diff | done | `dev/lab/lab.sh`, `dev/lab/snapshot.sh` |
 | Web API, daemon (TLS, PAM, CSRF, TOTP, tokens, root-only socket for the CLI) | done | `go test ./internal/api`; e2e-install on 9 systems |
-| Web interface (Svelte 5; overview, storage + pool wizard, shares, users, activity, settings; EN/TR) | done; browser review pending | svelte-check; served and used in e2e-install |
+| Web interface (Svelte 5; overview, storage + pool wizard, shares, snapshots, users, activity, settings; EN/TR; light/dark) | done | svelte-check; reviewed in headless Chrome (`dev/shots/shoot.mjs`), screenshots in `docs/assets/screenshots/` |
+| Snapshots (ZFS, Btrfs): manual, hourly/daily/weekly/monthly schedules with retention, restore with a safety snapshot, Windows "Previous Versions" | done | `go test ./internal/snapshots`; `dev/lab/e2e-snapshots.sh` |
+| Brand: logo, colours (smoke + green, WCAG AA contrast checked) | done | `docs/brand/` |
+| Documentation (install, usage, support matrix, architecture, features, security policy, contributing) | done | `docs/` |
 | One-command install (`install.sh` → `haznedar install`, recorded in the ledger), release builds (glibc 2.28) | done; v0.1.0 published | e2e-install; real `curl … | sh` from GitHub on Debian 12 |
 
 ## Test log
@@ -33,6 +36,7 @@ real (virtual) machine; the test that proves it is named next to it.
 
 | 2026-12-07 | Debian 12, Debian 13, Ubuntu 24.04, Ubuntu 26.04, Fedora 44, Rocky 10, AlmaLinux 9, Arch, openSUSE Tumbleweed | e2e-install: release binary via install.sh, PAM sign-in, API pool (recommended layout) + user + share, SMB, reboot, uninstall | 18/18 on each |
 | 2026-12-07 | Debian 12 | `curl -fsSL …/releases/latest/download/install.sh \| sh` from GitHub, then uninstall | works, nothing left |
+| 2026-12-07 | Debian 13 (Btrfs raid1), Ubuntu 24.04 (ZFS raidz1) | e2e-snapshots: take, list, scheduled run + prune, restore after deleting/changing files, safety snapshot, share removal removes its snapshots | 9/9 on each |
 
 e2e-install checks: install answers on :8421; web interface and CSP header served; API refuses
 without sign-in, with a wrong password and for non-admins; PAM sign-in of a real account in
@@ -88,6 +92,13 @@ intact on the pool.
   binary policy with different bytes although the module set is the original again. When the
   module set equals the one before the install, the original compiled policy is restored (D15).
 - `releases/latest` on GitHub ignores pre-releases: release 0.x as regular releases.
+- Removing a pool with "destroy data" ran `zpool destroy` after the step that forgets the pool
+  had already exported it: destroy now runs first, forgetting last; the export undo tolerates a
+  pool that no longer exists.
+- Btrfs restore copied nothing when a changed file kept its size and modification second:
+  restore uses `rsync --checksum`.
+- The layout text claimed Btrfs raid1 on 3 disks survives 2 failures (that is mdadm/ZFS
+  mirroring): the explanation now depends on the pool type (Btrfs raid1 = two copies).
 
 ## Decisions
 

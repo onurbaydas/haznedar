@@ -53,7 +53,7 @@
       <article class="pool">
         <div class="row">
           <h3>{p.name}</h3><Health status={p.health} />
-          <span class="badge b-muted">{typeName[p.type] || p.type} · {p.layout}{p.fs ? ' · ' + p.fs : ''}</span>
+          <span class="badge b-muted">{typeName[p.type] || p.type} · {p.layout}{p.fs && p.fs !== p.type ? ' · ' + p.fs : ''}</span>
           {#if p.encrypted}<span class="badge b-info">🔒 {t('Encrypted')}</span>{/if}
           {#if p.adopted}<span class="badge b-muted">{t('Adopted')}</span>{/if}
           <span class="spacer"></span>
@@ -83,7 +83,7 @@
           <tr>
             <td><strong>{d.name}</strong><div class="muted mono small">{d.serial}</div></td>
             <td>{vendorOf(d)} {d.model || ""}</td><td>{bytes(d.size)}</td><td>{t(d.kind)}{d.transport ? ' · ' + d.transport : ''}</td>
-            <td><Health status={d.state} />{#if d.pool} <span class="muted">{t('pool {name}', { name: d.pool })}</span>{:else if d.reason}<div class="muted small">{d.reason}</div>{/if}</td>
+            <td>{#if d.pool}<span class="badge">{t('In pool {name}', { name: d.pool })}</span>{:else}<Health status={d.state} />{/if}{#if !d.pool && d.reason}<div class="muted small">{d.reason}</div>{/if}</td>
             <td>{#if d.health?.available}<Health status={d.health.status} />{#if d.health.temperature} <span class="muted">{d.health.temperature} °C</span>{/if}{:else}<span class="muted small">{t('no SMART')}</span>{/if}</td>
             <td><button class="link" onclick={() => openSmart(d)}>{t('Details')}</button></td>
           </tr>

@@ -41,6 +41,11 @@ func (a *App) Disks(ctx context.Context) ([]DiskInfo, error) {
 		if di.Pool == "" {
 			di.Pool = owner[d.Path]
 		}
+		if di.Pool != "" {
+			// Every disk of a pool is shown the same way, whether it carries the mounted file
+			// system or not ("member" is never offered for anything new).
+			di.State, di.Reason = storage.DiskMember, ""
+		}
 		if smart {
 			di.Health = storage.SMART(ctx, a.Host.Runner, d.Path)
 			di.Health.Raw = nil

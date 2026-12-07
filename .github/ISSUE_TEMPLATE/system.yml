@@ -1,0 +1,17 @@
+name: Test report for a system
+description: Haznedar on a distribution or version not yet in docs/support.md
+labels: [platform]
+body:
+  - type: input
+    id: system
+    attributes: { label: System and version }
+    validations: { required: true }
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options: [Everything worked, Something failed, Uninstall left something behind]
+    validations: { required: true }
+  - type: textarea
+    id: details
+    attributes: { label: What you tried and what happened }
