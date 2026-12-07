@@ -62,7 +62,7 @@ func (e *Engine) undo(ctx context.Context, r Record, rollback bool) error {
 				_ = sm.Stop(ctx, u)
 			}
 		}
-		e.etcRestore(ctx, d.Etc)
+		e.etcRestore(ctx, d.Etc, false)
 		return nil
 	case KindPort:
 		d, err := decode[portData](r)
@@ -228,7 +228,7 @@ func (e *Engine) undoPkg(ctx context.Context, d pkgData) error {
 		}
 		_ = e.Host.Services.StopOrphans(ctx)
 	}
-	e.etcRestore(ctx, d.Etc)
+	e.etcRestore(ctx, d.Etc, d.SEModules != "" && e.selinuxModules(ctx) == d.SEModules)
 	// System accounts the packages created, newest first. Removal fails harmlessly for an
 	// account a running process still uses; it then stays.
 	for i := len(d.Users) - 1; i >= 0; i-- {

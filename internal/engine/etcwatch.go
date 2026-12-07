@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/onurbaydas/haznedar/internal/atomicfile"
@@ -28,9 +29,23 @@ type etcChange struct {
 
 const etcScanLimit = 16 << 20 // files larger than this are not tracked (none of /etc is)
 
-// etcScan returns sha256 per regular file under root/etc (symlinks as "->target").
+// etcScan returns sha256 per regular file under root/etc (symlinks as "->target"), and of the
+// top-level files of the SELinux policy stores (/var/lib/selinux/<type>/active), which a
+// package's policy module changes along with the binary policy in /etc/selinux.
 func (e *Engine) etcScan() map[string]string {
 	out := map[string]string{}
+	stores, _ := filepath.Glob(e.path("/var/lib/selinux/*/active"))
+	for _, dir := range stores {
+		ents, _ := os.ReadDir(dir)
+		for _, d := range ents {
+			if !d.Type().IsRegular() {
+				continue
+			}
+			if b, err := os.ReadFile(filepath.Join(dir, d.Name())); err == nil {
+				out[strings.TrimPrefix(filepath.Join(dir, d.Name()), strings.TrimSuffix(e.path("/"), "/"))] = sum(b)
+			}
+		}
+	}
 	base := e.path("/etc")
 	_ = filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -113,12 +128,18 @@ func (e *Engine) etcContents(scan map[string]string) map[string][]byte {
 
 // etcRestore undoes script changes after the packages are gone. A file is only touched when
 // it is still exactly as the install left it.
-func (e *Engine) etcRestore(ctx context.Context, changes []etcChange) {
+//
+// The one exception is SELinux's compiled policy: removing a package's policy module rebuilds
+// it, and the rebuilt files differ byte for byte from the originals even though the module set
+// is the same again. With policySame (the installed module set equals the one before the
+// install), the compiled files are put back to their original bytes too: they are equivalent,
+// and the system is then exactly as it was.
+func (e *Engine) etcRestore(ctx context.Context, changes []etcChange, policySame bool) {
 	now := e.etcScan()
 	policy := false
 	for _, c := range changes {
 		cur, present := now[c.Path]
-		if present && cur != c.After {
+		if present && cur != c.After && !(policySame && selinuxCompiled(c.Path)) {
 			continue // changed again since: the admin's or another package's
 		}
 		real := e.path(c.Path)
@@ -141,7 +162,7 @@ func (e *Engine) etcRestore(ctx context.Context, changes []etcChange) {
 		default:
 			continue
 		}
-		if strings.HasPrefix(c.Path, "/etc/selinux/") {
+		if selinuxCompiled(c.Path) {
 			policy = true
 		}
 	}
@@ -149,4 +170,25 @@ func (e *Engine) etcRestore(ctx context.Context, changes []etcChange) {
 		// The binary policy on disk is the old one again; make the kernel use it.
 		_, _ = sysrun.Run(ctx, e.Host.Runner, "load_policy")
 	}
+}
+
+// selinuxCompiled reports whether p is part of the SELinux policy (binary policy, file contexts
+// or the policy store), which only semodule and semanage write.
+func selinuxCompiled(p string) bool {
+	return strings.HasPrefix(p, "/etc/selinux/") || strings.HasPrefix(p, "/var/lib/selinux/")
+}
+
+// selinuxModules fingerprints the installed policy modules (name, priority, language), or ""
+// when SELinux is not in use. Equal fingerprints mean equivalent policies.
+func (e *Engine) selinuxModules(ctx context.Context) string {
+	if !e.Host.SELinux || e.Root != "" || !e.Host.Runner.LookPath("semodule") {
+		return ""
+	}
+	out, err := sysrun.Run(ctx, e.Host.Runner, "semodule", "--list-modules=full")
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	sort.Strings(lines)
+	return sum([]byte(strings.Join(lines, "\n")))
 }

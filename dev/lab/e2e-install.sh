@@ -70,9 +70,11 @@ $L ssh "$VM" 'systemctl reboot' || true
 sleep 20
 for _ in $(seq 1 60); do curl -sk "$URL/healthz" | grep -q ok && break; sleep 3; done
 curl -sk "$URL/healthz" | grep -q '"ok":true' && pass "service back after reboot" || fail "service after reboot"
+for _ in $(seq 1 40); do $L ssh "$VM" true 2>/dev/null && break; sleep 3; done
 CSRF=$(api POST /auth/login "{\"user\":\"hzadmin\",\"password\":\"$PW\"}" | jq -r .csrf)
 api GET /pools | jq -e '.[0].health == "online"' >/dev/null && pass "pool online after reboot" || fail "pool after reboot: $(cat "$J/body")"
 
+[ -n "${STOP_BEFORE_UNINSTALL:-}" ] && { step "stopping before uninstall as asked"; exit 0; }
 step "uninstall"
 $L ssh "$VM" 'haznedar uninstall --yes' || fail "uninstall reported errors"
 $L ssh "$VM" 'sh /root/snapshot.sh /root/after.txt'

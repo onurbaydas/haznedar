@@ -353,9 +353,11 @@ type pkgData struct {
 	Users  []string `json:"users,omitempty"`
 	Groups []string `json:"groups,omitempty"`
 	// Etc lists what the install scripts changed in /etc (etcwatch.go).
-	Etc    []etcChange `json:"etc,omitempty"`
-	Names  []string    `json:"names"`            // every package the install added, dependencies included
-	Before []string    `json:"before,omitempty"` // while pending: the requested names, for crash recovery
+	Etc []etcChange `json:"etc,omitempty"`
+	// SEModules fingerprints the SELinux policy modules before the install (etcRestore).
+	SEModules string   `json:"seModules,omitempty"`
+	Names     []string `json:"names"`            // every package the install added, dependencies included
+	Before    []string `json:"before,omitempty"` // while pending: the requested names, for crash recovery
 }
 
 // NeedPackages makes sure the logical packages are installed. A package that was already
@@ -420,6 +422,7 @@ func (t *Tx) installPkg(ctx context.Context, key, logical string, names []string
 		return nil
 	}
 	usersBefore, groupsBefore := accountNames(t.Path("/etc/passwd")), accountNames(t.Path("/etc/group"))
+	modules := t.e.selinuxModules(ctx)
 	etcBefore := t.e.etcScan()
 	etcOld := t.e.etcContents(etcBefore)
 	rec, err := t.record(Record{Kind: KindPkg, Owner: "shared:" + key, Key: key, Title: "install " + strings.Join(missing, " "),
@@ -438,7 +441,7 @@ func (t *Tx) installPkg(ctx context.Context, key, logical string, names []string
 	rec.Data = encode(pkgData{Logical: logical, Names: added,
 		Users:  platform.Diff(usersBefore, accountNames(t.Path("/etc/passwd"))),
 		Groups: platform.Diff(groupsBefore, accountNames(t.Path("/etc/group"))),
-		Etc:    t.e.etcDiff(etcBefore, t.e.etcScan(), etcOld)})
+		Etc:    t.e.etcDiff(etcBefore, t.e.etcScan(), etcOld), SEModules: modules})
 	rec.Title = "install " + strings.Join(missing, " ")
 	if len(added) > len(missing) {
 		rec.Title += fmt.Sprintf(" (+%d dependencies)", len(added)-len(missing))

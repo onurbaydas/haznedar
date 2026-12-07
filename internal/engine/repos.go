@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/onurbaydas/haznedar/internal/platform"
@@ -69,6 +70,49 @@ func (t *Tx) needOpenZFSRepo(ctx context.Context) error {
 			return fmt.Errorf("could not add the OpenZFS repository from %s: %w", url, err)
 		}
 		rec.Data = encode(pkgData{Logical: "zfs-release", Names: []string{"zfs-release"}})
-		return t.done(rec)
+		if err := t.done(rec); err != nil {
+			return err
+		}
+		if h.OS.Family != platform.RHEL {
+			return nil
+		}
+		// zfs-release enables the DKMS repository; on the RHEL family the OpenZFS guide switches
+		// to the kABI-tracking kmods instead (prebuilt, no compiler, survive kernel updates
+		// within the release). The edit is recorded under the repository's owner, so it is put
+		// back before zfs-release is removed and rpm leaves no .rpmsave behind.
+		const repoFile = "/etc/yum.repos.d/zfs.repo"
+		b, err := os.ReadFile(t.Path(repoFile))
+		if err != nil {
+			return err
+		}
+		kmod, ok := ZFSRepoKmod(string(b))
+		if !ok {
+			return fmt.Errorf("%s does not have the zfs and zfs-kmod sections the OpenZFS guide describes", repoFile)
+		}
+		return t.As("shared:"+key).WriteFile(repoFile, []byte(kmod), FileOpts{})
 	})
+}
+
+// ZFSRepoKmod turns the zfs.repo of zfs-release into its kmod form: [zfs] disabled, [zfs-kmod]
+// enabled. ok is false when either section is missing.
+func ZFSRepoKmod(repo string) (string, bool) {
+	var out []string
+	section := ""
+	seen := map[string]bool{}
+	for _, line := range strings.Split(repo, "\n") {
+		trim := strings.TrimSpace(line)
+		if strings.HasPrefix(trim, "[") && strings.HasSuffix(trim, "]") {
+			section = trim[1 : len(trim)-1]
+		}
+		if (section == "zfs" || section == "zfs-kmod") && strings.HasPrefix(strings.ReplaceAll(trim, " ", ""), "enabled=") {
+			seen[section] = true
+			if section == "zfs" {
+				line = "enabled=0"
+			} else {
+				line = "enabled=1"
+			}
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n"), seen["zfs"] && seen["zfs-kmod"]
 }

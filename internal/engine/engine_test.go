@@ -429,3 +429,15 @@ func TestPackageScriptChangesAreUndone(t *testing.T) {
 		t.Fatalf("script changes not undone:\n%s\n---\n%s", before, after)
 	}
 }
+
+func TestZFSRepoKmod(t *testing.T) {
+	in := "[zfs]\nname=OpenZFS for EL10 - dkms\nenabled=1\ngpgcheck=1\n\n[zfs-kmod]\nname=OpenZFS for EL10 - kmod\nenabled = 0\n\n[zfs-testing]\nenabled=0\n"
+	out, ok := ZFSRepoKmod(in)
+	want := "[zfs]\nname=OpenZFS for EL10 - dkms\nenabled=0\ngpgcheck=1\n\n[zfs-kmod]\nname=OpenZFS for EL10 - kmod\nenabled=1\n\n[zfs-testing]\nenabled=0\n"
+	if !ok || out != want {
+		t.Fatalf("got %q, %v", out, ok)
+	}
+	if _, ok := ZFSRepoKmod("[zfs]\nenabled=1\n"); ok {
+		t.Fatal("a file without zfs-kmod must be refused")
+	}
+}
