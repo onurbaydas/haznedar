@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/onurbaydas/haznedar/internal/app"
+	"github.com/onurbaydas/haznedar/internal/audit"
 	"github.com/onurbaydas/haznedar/internal/auth"
 	"github.com/onurbaydas/haznedar/internal/jobs"
 	"github.com/onurbaydas/haznedar/internal/shares"
@@ -92,10 +93,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		}
 		needs := s.Auth.NeedsTOTP(req.User) && req.Code == ""
 		s.Log.Warn("sign-in refused", "user", req.User, "from", clientAddr(r), "reason", err.Error())
+		_ = s.Audit().Add(audit.Entry{User: req.User, From: clientAddr(r), Action: "sign-in refused", Status: status, Detail: err.Error()})
 		writeJSON(w, status, map[string]any{"error": err.Error(), "needsCode": needs})
 		return
 	}
 	s.Log.Info("signed in", "user", sess.User, "from", clientAddr(r))
+	_ = s.Audit().Add(audit.Entry{User: sess.User, From: clientAddr(r), Action: "sign-in", Status: 200})
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: sess.Token, Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
 	writeJSON(w, 200, map[string]any{"user": sess.User, "csrf": sess.CSRF})
 }

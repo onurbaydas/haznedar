@@ -55,6 +55,8 @@ Usage: haznedar <command> [arguments]
   uninstall [--yes]        undo every change Haznedar made (your data stays)
   version
 
+More commands (each is one API call, the same as the web UI makes):
+`+apiUsage()+`
 Environment: HAZNEDAR_STATE (default /var/lib/haznedar)
 `)
 }
@@ -77,6 +79,8 @@ func main() {
 		err = serve(ctx, stateDir, args)
 	case "install":
 		err = install(ctx, stateDir)
+	case "webdav":
+		err = serveWebDAV(ctx, stateDir)
 	case "version", "--version":
 		fmt.Println("haznedar", app.Version)
 	case "help", "-h", "--help":

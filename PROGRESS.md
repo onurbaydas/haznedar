@@ -22,6 +22,8 @@ real (virtual) machine; the test that proves it is named next to it.
 | Monitoring: open problems, e-mail/ntfy/Gotify/Slack/Discord/JSON alerts with reminders and resolutions, scheduled SMART self-tests and scrubs (system schedules detected), Prometheus metrics | done | `go test ./internal/monitor`; `dev/lab/e2e-monitor.sh` |
 | Brand: logo, colours (smoke + green, WCAG AA contrast checked) | done | `docs/brand/` |
 | Documentation (install, usage, support matrix, architecture, features, security policy, contributing) | done | `docs/` |
+| Pool disk changes, adopt, quotas, replication, backup, cloud sync, WebDAV, SFTP, FTP/FTPS, S3, iSCSI, discovery, DLNA, settings export/import, audit log; web pages for all of them | done on Ubuntu 24.04 (ZFS), in part on AlmaLinux 9; what is not yet run on a VM is listed in `docs/features.md` | `dev/lab/e2e-features.sh` |
+| Directory services (AD, LDAP), UPS (NUT) | written; not run against a domain controller or a UPS | — |
 | One-command install (`install.sh` → `haznedar install`, recorded in the ledger), release builds (glibc 2.28) | done; v0.1.0 published | e2e-install; real `curl … | sh` from GitHub on Debian 12 |
 
 ## Test log
@@ -39,6 +41,10 @@ real (virtual) machine; the test that proves it is named next to it.
 | 2026-12-07 | Debian 12 | `curl -fsSL …/releases/latest/download/install.sh \| sh` from GitHub, then uninstall | works, nothing left |
 | 2026-12-07 | Debian 13 (Btrfs raid1), Ubuntu 24.04 (ZFS raidz1) | e2e-snapshots: take, list, scheduled run + prune, restore after deleting/changing files, safety snapshot, share removal removes its snapshots | 9/9 on each |
 | 2026-12-07 | Debian 12 (Btrfs raid1), Ubuntu 26.04 (ZFS mirror), Ubuntu 24.04 (mdadm RAID 1 + ext4) | e2e-monitor: test e-mail, ntfy and JSON webhook; pool over 90 % → warning e-mailed and pushed, metrics, resolution; disk removed (ZFS offline, mdadm fail) → critical, urgent push, metrics, resolution on rebuild; scrub; system scrub schedule detected (Btrfs: none, ZFS: /etc/cron.d/zfsutils-linux, mdadm: mdcheck_start.timer); /metrics refused without a token; uninstall | all pass, system identical after uninstall |
+
+| 2026-12-08 | Ubuntu 24.04 (ZFS mirror) | e2e-features: hot spare add/remove, 3-way mirror and detach, ZFS user quota, local replication full + incremental, restic backup + restore, WebDAV (owner, wrong password), FTPS (plain refused), SFTP (chroot, no shell, root unaffected), S3 service used by an rclone sync task, mDNS + WS-Discovery, DLNA, iSCSI volume logged in from the VM, settings export without secrets, audit log, uninstall | 25/25, system identical after uninstall |
+| 2026-12-08 | AlmaLinux 9 (SELinux enforcing, mdadm RAID 1 + XFS) | WebDAV upload, FTPS, SFTP upload, mDNS; uninstall | all work; uninstall identical after the fixes below |
+| 2026-12-08 | Ubuntu 24.04 (Btrfs raid1) | FTPS for a share user without a home folder; FTP off; uninstall | works, identical |
 
 e2e-install checks: install answers on :8421; web interface and CSP header served; API refuses
 without sign-in, with a wrong password and for non-admins; PAM sign-in of a real account in
@@ -102,6 +108,27 @@ intact on the pool.
   test reserves space instead (fallocate, ZFS refreservation), which writes nothing.
 - Btrfs restore copied nothing when a changed file kept its size and modification second:
   restore uses `rsync --checksum`.
+- ZFS shows pool members as partitions (`…-part1`), the pool record lists whole disks: removing
+  a spare left the disk in the record. Members are mapped to their disk; a removed disk's ZFS
+  label and partition table are cleared (and the kernel re-reads it), so it shows as free.
+- A disk of a mirror was "removed" with `zpool remove`, which only takes whole groups, spares,
+  cache and log devices: mirror disks leave with `zpool detach`, and only while two working
+  copies remain. Attaching to a mirror takes the mirror's name ("mirror-0").
+- Ubuntu 24.04 splits wsdd's service into `wsdd-server`; Debian 12 ships it in `wsdd`; Debian 13
+  has neither (wsdd left testing before the release: tracker.debian.org/pkg/wsdd). The package is
+  chosen at run time, with a clear message where there is none.
+- rclone with `--stats 0` prints no summary at all: a long interval prints it once, at the end.
+- rclone has no per-remote setting to accept a self-signed certificate: Haznedar keeps its own
+  option and passes `--no-check-certificate` for that account.
+- targetcli's session view does not name the target, only the backstores: sessions are matched
+  by the volume's backstore.
+- A share needed SMB or NFS: shares can now serve WebDAV, FTP, SFTP or S3 only.
+- RHEL: `useradd` creates an empty mailbox (CREATE_MAIL_SPOOL=yes) that `userdel` keeps; undoing
+  a user now removes that empty mailbox. Undoing a user that is already gone counts as done.
+- `usermod`/`userdel` refuse while the user is connected (FTP, SFTP): see D20; uninstall says
+  which change is left and is simply run again.
+- Lab: repeated feature runs grew one VM's disks by 10 GB and filled the lab host's disk; the
+  test disks were recreated empty and the VMs resumed.
 - The layout text claimed Btrfs raid1 on 3 disks survives 2 failures (that is mdadm/ZFS
   mirroring): the explanation now depends on the pool type (Btrfs raid1 = two copies).
 
@@ -229,3 +256,40 @@ nothing scrubs Btrfs by default (Arch's `btrfs-scrub@.timer` and openSUSE's btrf
 off or absent). Haznedar does not scrub a pool the system already scrubs, and says which unit
 does. smartctl's JSON field names for self-test logs were read from smartmontools' source
 (ataprint.cpp, nvmeprint.cpp).
+
+### D17 — Replication, backup and sync: three tools for three jobs, run by Haznedar's scheduler
+Replication uses the file system's own send/receive (ZFS, Btrfs): exact, incremental, keeps
+snapshots and permissions, and needs nothing on the other side but the same file system and SSH.
+The other server's host key is shown with its fingerprints and must be accepted once
+(StrictHostKeyChecking=yes afterwards); Haznedar has its own SSH key in its state directory.
+Backups use restic (BSD-2-Clause): encrypted, deduplicated, many back ends, a stable JSON
+interface (`--json`) and exit code 3 for "some files could not be read". Cloud sync uses rclone
+(MIT) for the widest set of cloud services. borg was weighed against restic: it needs borg on the
+remote side and has fewer back ends. Tasks run from the daemon (no cron or systemd timers to
+undo), one at a time per task, with the last 50 runs and the end of each log kept.
+
+### D18 — S3 is the Versity Gateway
+Weighed: MinIO (its community edition was archived in 2026 and it stores objects in its own
+format), Garage (AGPL, its own storage format: the files are not visible in the share), SeaweedFS
+(a cluster system), and the Versity Gateway (Apache-2.0, `posix` back end: buckets are plain
+folders and objects plain files, so the same data stays reachable over SMB). Haznedar downloads a
+pinned release (1.12.0) and checks it against the SHA-256 sums published with it, runs it as its
+own system account with an ACL on the chosen share, and hands it Haznedar's TLS certificate with
+systemd's LoadCredential. Verified on Ubuntu 24.04: `--cert/--key` serve HTTPS, rclone reads and
+writes through it.
+
+### D19 — WebDAV is built in
+Apache or nginx WebDAV would write as their own service account, so files would not belong to
+the person who wrote them and share permissions would not apply. Haznedar serves WebDAV with
+golang.org/x/net/webdav (BSD-3-Clause) as a separate small service (`haznedar webdav`), signs
+people in with PAM, and runs every request on a locked OS thread whose file-system user and
+groups are switched to the signed-in user (setfsuid/setfsgid/setgroups), so the kernel checks the
+share's ACLs. Verified: files are owned by the user, a file the user may not read is refused, a
+user without access to the share gets 403.
+
+### D20 — FTP users without a home folder get an empty one, not a changed account
+vsftpd refuses a sign-in when it cannot enter the user's home folder, even with `local_root`
+and `chroot_local_user` (seen on Ubuntu 24.04: "500 OOPS: cannot change directory:/home/alice").
+Share users are created without a home folder. Changing the account (`usermod -d`) fails while the
+user is connected; so Haznedar creates the missing folder (empty, root-owned), records it per
+user and removes it when the user leaves the FTP list or FTP is turned off.

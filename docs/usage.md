@@ -184,6 +184,79 @@ From the command line: `haznedar alerts` (check now, list problems), `haznedar a
 `haznedar monitor`, `haznedar notify-set JSON`, `haznedar maintenance-set JSON`,
 `haznedar scrub POOL`, `haznedar metrics`.
 
+## Changing a pool's disks, adopting, quotas
+
+**Storage → Disks…** on a pool adds or changes disks; **Check** says exactly what will happen
+before anything is done. ZFS pools take a new group of disks (more space), an extra disk for a
+mirror (more copies), hot spares, a read cache, a write log and a special (metadata) device;
+spares, cache and log disks and extra mirror disks can be taken out again. mdadm arrays grow by
+reshaping onto new disks and take spares; Btrfs adds and removes disks and can change its
+profile afterwards (single → raid1); LVM pools grow onto new disks. A failing disk is replaced
+with **Replace a disk**. **Grow** lets the file system use space that appeared after disks were
+replaced by bigger ones.
+
+**Adopt existing…** lists ZFS pools, RAID arrays and file systems already on the server or on
+connected disks and takes one under management without changing it.
+
+**Quotas** limit how much a user or group may store: per share on ZFS, per pool on ext4 and XFS
+(turning them on unmounts the pool for a moment).
+
+```sh
+haznedar pool-disks-check tank '{"action":"spare","disks":["sdd"]}'
+haznedar pool-disks tank '{"action":"replace","member":"sdb","disks":["sde"]}'
+haznedar adoptable
+haznedar quota-set '{"target":"share:media","kind":"user","name":"alice","limit":107374182400}'
+```
+
+## Data protection
+
+A snapshot lives on the same disks as the data. **Data protection** copies shares elsewhere:
+
+- **Replication** sends a share's snapshots to another pool or to another server over SSH (ZFS
+  to ZFS, Btrfs to Btrfs), the first time in full and then only the changes. For another server,
+  **Trust this server…** shows the key to add to its `authorized_keys` and the server's
+  fingerprints to compare.
+- **Backup** keeps an encrypted, deduplicated history with restic in a local folder, on an SFTP
+  server or in S3, B2 and other restic repositories. **Restore…** puts a chosen backup into a new
+  folder of the share; nothing is overwritten. Keep the encryption password somewhere else too:
+  without it nobody can read the backups.
+- **Cloud sync** copies a share to or from a cloud account (S3, B2, Google Drive, OneDrive,
+  Dropbox, Azure, Swift, WebDAV, SFTP) with rclone. *Copy* never deletes; *mirror* also deletes
+  what is gone at the source.
+
+Tasks run by hand or every hour, day or week; the last runs and their logs stay visible, and a
+failed run becomes an alert.
+
+```sh
+haznedar task-save '{"name":"photos","kind":"replicate","share":"photos","enabled":true,
+  "schedule":{"every":"daily","hour":2},"replicate":{"remote":{"host":"nas2"},"target":"backup/photos"}}'
+haznedar tasks
+haznedar task-run <id>
+```
+
+## Services
+
+**Services** turns on, configures and turns off:
+
+| Service | What it does |
+|---|---|
+| Network discovery | the server appears in Windows' Network view (wsdd) and in the Finder and Linux file managers (Avahi), Time Machine shares included |
+| UPS | watches a UPS on USB or from another NUT server and shuts the server down before the battery is empty |
+| Media server | DLNA for TVs and players, read-only, for chosen shares |
+| FTP | vsftpd with FTPS required by default; users are locked into the pools |
+| SFTP | chosen users get SFTP only (no shell), locked into the pools |
+| WebDAV | `https://server:8422/<share>/` for chosen shares, as the signed-in user |
+| S3 | an S3 endpoint on port 9000 whose buckets are the folders of one share |
+| Directory | joins Active Directory or an LDAP directory, so its users and groups can be given shares |
+
+**iSCSI volumes** are virtual disks for other computers (hypervisors, servers): a ZFS volume, an
+LVM thin volume or a file, open to the initiators listed, optionally with CHAP.
+
+```sh
+haznedar service-set webdav '{"enabled":true,"settings":{"shares":["docs"]}}'
+haznedar volume-create '{"name":"vm1","pool":"tank","size":107374182400,"thin":true,"initiators":["iqn.1998-01.com.vmware:esx1"]}'
+```
+
 ## Activity
 
 - **What was done**: every job with its steps, who ran it, and the result. Open one to see each
@@ -193,6 +266,12 @@ From the command line: `haznedar alerts` (check now, list problems), `haznedar a
 - **Commands**: the latest commands run on the server (passwords never appear).
 
 ## Settings
+
+**Settings backup** downloads every setting (shares, services, tasks, cloud accounts, alerts) as
+one file and applies such a file on a new or reinstalled server; existing items are kept, nothing
+is deleted, pools are adopted rather than created. Passwords are only in the file when asked for.
+**Activity → Who did what** lists sign-ins, refused sign-ins and every change, with a CSV export
+(`haznedar audit`).
 
 - **Two-step sign-in** with any TOTP authenticator app (RFC 6238).
 - **Who can manage this server**: the system groups whose members may sign in.

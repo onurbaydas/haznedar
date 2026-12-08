@@ -31,6 +31,12 @@ type Pool struct {
 	Mappers    []string  `json:"mappers,omitempty"` // LUKS mapper names, in disk order
 	Created    time.Time `json:"created"`
 	Adopted    bool      `json:"adopted,omitempty"` // existed before Haznedar: never destroyed by it
+	// Roles of disks that are not plain data disks: spare, cache, log, special.
+	Roles map[string]string `json:"roles,omitempty"`
+	// Replacing maps an old member to the disk taking its place while the copy runs.
+	Replacing map[string]string `json:"replacing,omitempty"`
+	// Quotas: user and group quotas are on (ext4/XFS pools; ZFS always has them per share).
+	Quotas bool `json:"quotas,omitempty"`
 }
 
 func (p Pool) Key() string { return p.Name }

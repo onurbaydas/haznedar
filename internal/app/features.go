@@ -38,5 +38,17 @@ func (a *App) Features() []Feature {
 		pkg("discovery-mdns", platform.PkgAvahi),
 		pkg("dlna", platform.PkgMiniDLNA),
 		pkg("smart", platform.PkgSmart),
+		pkg("sftp", platform.PkgOpenSSH),
+		pkg("quota", platform.PkgQuota),
+		{ID: "webdav", Available: true},
+		a.systemdFeature("s3"),
+		pkg("replication", platform.PkgOpenSSH),
 	}
+}
+
+func (a *App) systemdFeature(id string) Feature {
+	if a.Host.Init != "systemd" {
+		return Feature{ID: id, Reason: "needs systemd; this system uses " + a.Host.Init}
+	}
+	return Feature{ID: id, Available: true}
 }

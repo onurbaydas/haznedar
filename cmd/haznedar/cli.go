@@ -38,6 +38,9 @@ func cli(ctx context.Context, stateDir, cmd string, args []string) error {
 	if err != nil {
 		return err
 	}
+	if _, ok := apiCmds[cmd]; ok {
+		return runAPICmd(cmd, args, inProcess(ctx, a))
+	}
 	has := func(f string) bool { return slices.Contains(args, f) }
 	need := func(n int) error {
 		if len(args) < n {

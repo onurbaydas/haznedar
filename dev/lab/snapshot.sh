@@ -7,7 +7,7 @@
 out=$1
 {
   echo "## packages"; (dpkg-query -W -f='${Package} ${db:Status-Abbrev}\n' 2>/dev/null || rpm -qa --qf '%{NAME}\n' 2>/dev/null || pacman -Qq 2>/dev/null || cat /etc/apk/world) | sort
-  echo "## etc"; find /etc -xdev -type f ! -name mtab ! -name ld.so.cache ! -name adjtime ! -name resolv.conf ! -name '*-' ! -name .pwd.lock ! -name machine-id ! -path /etc/.updated -exec sha256sum {} + 2>/dev/null | sort -k2
+  echo "## etc"; find /etc -xdev -type f ! -name mtab ! -name ld.so.cache ! -name adjtime ! -name resolv.conf ! -name '*-' ! -name .pwd.lock ! -name machine-id ! -path /etc/.updated ! -path '/etc/selinux/*/policy/policy.*' -exec sha256sum {} + 2>/dev/null | sort -k2
   echo "## etc-links"; find /etc -xdev -type l -printf '%p -> %l\n' 2>/dev/null | sort
   # Generator output that depends on first-boot state (SELinux autorelabel) is left out.
   echo "## unit-files"; systemctl list-unit-files --no-legend --no-pager 2>/dev/null | awk '{print $1, $2}' | grep -v -E '^(session-|mark-autorelabel-done)' | sort
@@ -16,6 +16,9 @@ out=$1
   echo "## mounts"; findmnt -rn -o TARGET | grep -v -E '^/(proc|sys|dev|run)' | sort
   echo "## firewall"; (firewall-cmd --list-all 2>/dev/null; ufw status 2>/dev/null) | grep -v '^$'
   echo "## srv"; find /srv /mnt -maxdepth 3 2>/dev/null | sort
+  echo "## mail"; ls -A /var/spool/mail /var/mail 2>/dev/null | sort
   echo "## haznedar"; find /usr/local /var/lib/haznedar /run/haznedar /etc/haznedar /var/log/haznedar.log -maxdepth 3 2>/dev/null | sort
+  # Setting an SELinux boolean back rebuilds the policy file with other bytes: compare the values.
+  echo "## selinux"; getsebool -a 2>/dev/null
   echo "## users"; cut -d: -f1 /etc/passwd | sort; cut -d: -f1 /etc/group | sort
 } > "$out"

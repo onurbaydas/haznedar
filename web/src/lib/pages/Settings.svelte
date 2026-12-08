@@ -26,10 +26,20 @@
   const delToken = (id: string) => act(() => api('DELETE', '/auth/tokens/' + id))
   const saveGroups = () => act(() => api('PUT', '/auth/settings', { adminGroups: groupsText.split(/[\s,]+/).filter(Boolean) }), t('Saved.'))
 
+  let withSecrets = $state(false), importing = $state(false), report = $state<any[] | null>(null)
+  async function importFile(e: Event) {
+    const f = (e.target as HTMLInputElement).files?.[0]
+    if (!f) return
+    error = ''; report = null; importing = true
+    try { report = list(await api('POST', '/config/import', JSON.parse(await f.text()))) }
+    catch (err) { error = err instanceof SyntaxError ? t('This file is not a Haznedar settings file.') : errorText(err) }
+    finally { importing = false; (e.target as HTMLInputElement).value = '' }
+  }
   const featureName: Record<string, string> = {
     'pool-zfs': 'ZFS pools', 'pool-btrfs': 'Btrfs pools', 'pool-mdraid': 'Linux RAID pools', 'pool-lvm': 'LVM volumes', encryption: 'Disk encryption',
     smb: 'SMB shares', nfs: 'NFS shares', iscsi: 'iSCSI', ftp: 'FTP', backup: 'Backup (restic)', 'cloud-sync': 'Cloud sync (rclone)', ups: 'UPS',
     directory: 'Active Directory / LDAP', 'discovery-wsd': 'Windows network discovery', 'discovery-mdns': 'macOS/Linux discovery (mDNS)', dlna: 'Media server (DLNA)', smart: 'Disk health (SMART)',
+    sftp: 'SFTP', quota: 'User and group quotas', webdav: 'WebDAV', s3: 'S3 object storage', replication: 'Replication',
   }
 </script>
 
@@ -67,6 +77,24 @@
     <form class="row top" onsubmit={(e) => { e.preventDefault(); addToken() }}>
       <input style="max-width: 320px" bind:value={newToken} placeholder={t('What will use it? e.g. backup script')} />
       <button disabled={!newToken}>{t('Create token')}</button></form>
+  </section>
+
+  <section class="panel">
+    <h2>{t('Settings backup')}</h2>
+    <p class="muted">{t('Shares, services, tasks, cloud accounts, alerts and schedules in one file, for a reinstall or another server. Your files are not in it: they stay on the pools. Pools themselves are adopted, never created from the file.')}</p>
+    <div class="row top">
+      <a class="button" href={'/api/v1/config/export' + (withSecrets ? '?secrets=1' : '')} download>{t('Download settings')}</a>
+      <label class="check inline"><input type="checkbox" bind:checked={withSecrets} /> {t('Include passwords and keys')}</label>
+    </div>
+    {#if withSecrets}<div class="notice warn">{t('Anyone with this file can sign in to your cloud accounts and backups. Keep it as safe as the passwords themselves.')}</div>{/if}
+    <label class="top">{t('Restore settings from a file')}<input type="file" accept=".json,application/json" disabled={importing} onchange={importFile} /></label>
+    <p class="muted small">{t('Items that exist already are kept as they are; nothing is deleted. Passwords left out of the file are asked again where they are needed.')}</p>
+    {#if importing}<p class="muted">{t('Applying…')}</p>{/if}
+    {#if report}
+      <table><tbody>{#each report as r}
+        <tr><td>{r.what}</td><td><span class="badge {r.result === 'done' ? 'b-ok' : r.result === 'failed' ? 'b-bad' : 'b-muted'}">{t(r.result === 'done' ? 'Done' : r.result === 'failed' ? 'Failed' : 'Skipped')}</span></td><td class="muted">{r.message || ''}</td></tr>
+      {:else}<tr><td class="muted">{t('The file holds nothing to apply.')}</td></tr>{/each}</tbody></table>
+    {/if}
   </section>
 
   <section class="panel">
@@ -119,5 +147,7 @@
 <style>
   dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; } dt { color: var(--muted); } dd { margin: 0; }
   .cmd { background: var(--panel-2); padding: 10px; border-radius: var(--radius-sm); user-select: all; word-break: break-all; white-space: pre-wrap; }
-  .top { margin-top: 10px; } h3 { margin-top: 16px; }
+  .top { margin-top: 10px; } .small { font-size: 12px; } .inline { margin: 0; }
+  .button { display: inline-flex; align-items: center; height: 34px; padding: 0 14px; border: 1px solid var(--line); background: var(--panel); color: var(--text); text-decoration: none; }
+  .button:hover { background: var(--panel-2); text-decoration: none; } h3 { margin-top: 16px; }
 </style>

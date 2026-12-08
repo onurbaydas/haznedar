@@ -20,23 +20,28 @@ implemented and passed on real VMs ([support](support.md), [progress](../PROGRES
 | Users | share users and groups, SMB passwords |
 | Monitoring | open problems for pools and disks; e-mail, ntfy, Gotify, Slack/Mattermost/Rocket.Chat, Discord and JSON alerts with reminders and resolutions; scheduled SMART self-tests and scrubs (leaving the system's own schedules alone); Prometheus metrics |
 | Interface | web UI (English, Turkish; light and dark), CLI, REST API with tokens; PAM sign-in, TOTP, CSRF protection |
+| Pool changes | ZFS: hot spares, extending a mirror, detaching a mirror disk (the disk is left blank) |
+| Quotas | per-user and per-group limits per share on ZFS |
+| Replication | ZFS send/receive to another pool, full then incremental, retention at the target |
+| Backup | restic (local repository tested), schedules, retention, restore into a new folder of the share |
+| Cloud sync | rclone copy and mirror to S3-compatible storage (tested against Haznedar's own S3), bandwidth limit |
+| File protocols | WebDAV (built in, runs as the signed-in user), SFTP-only accounts (chroot), FTP/FTPS (vsftpd) |
+| Object storage | S3 (Versity Gateway, pinned and checksum-checked): a share's folders become buckets |
+| Block storage | iSCSI (LIO/targetcli) on ZFS volumes with initiator ACLs; connected sessions shown |
+| Discovery | wsdd for Windows, Avahi (SMB, device icon, Time Machine) for macOS and Linux |
+| Media | DLNA (MiniDLNA) with read-only access to chosen shares |
+| Operations | settings export/import (secrets optional), audit log of sign-ins and every change (CSV export) |
 
 ## In progress, in this order
 
 | Area | Plan |
 |---|---|
-| Replication | ZFS send/receive and Btrfs send/receive to another Haznedar or any SSH host, scheduled, incremental |
-| Backup | restic to local disks, SFTP, S3 and other restic back ends, with schedules, retention and restore |
-| Cloud sync | rclone to and from cloud storage (S3, Backblaze B2, Google Drive, OneDrive, Dropbox, …) |
-| Block storage | iSCSI targets (LIO / targetcli) on ZFS volumes and LVM thin volumes |
-| Object storage | S3-compatible service on a pool (evaluating VersityGW, Garage and SeaweedFS; MinIO's community edition was archived in 2026) |
-| More file protocols | WebDAV, SFTP-only accounts, FTP/FTPS |
-| Discovery | Windows network discovery (wsdd), mDNS/Bonjour (Avahi) for macOS and Linux |
-| Directory services | joining Active Directory and LDAP (realmd/SSSD) so their users and groups get share access |
-| UPS | NUT: shut down cleanly on battery, network UPS clients |
-| Media | DLNA media server |
-| Quotas | per-user and per-group quotas; project quotas for ext4/XFS shares |
-| Pools | adopt existing pools, add disks, replace failed disks, hot spares, ZFS special/log/cache devices |
-| Operations | configuration export/import, audit log export, more languages, arm64 builds, OpenRC and Alpine |
+| Tested everywhere | the features from "Pool changes" on were tested end to end on Ubuntu 24.04 (`dev/lab/e2e-features.sh`) and in part on AlmaLinux 9 with SELinux (WebDAV, FTPS, SFTP, mDNS); the rest of the support matrix follows |
+| Written, not yet run on a VM | mdadm grow/spare/replace, Btrfs and LVM disk changes, growing file systems; adopting existing pools; ext4/XFS quotas; replication to another server over SSH and Btrfs replication; restic and rclone with remote back ends other than S3; iSCSI on LVM thin volumes and files, CHAP |
+| Directory and UPS on real infrastructure | AD join and LDAP are written and their configuration is checked, but they have not been run against a real domain controller; NUT was not run against a UPS (no hardware in the lab) |
+| Project quotas | ext4/XFS project quotas, so a share on such a pool gets a hard size limit |
+| More languages | German next; the interface takes a language file per language |
+| arm64 | the release script builds arm64 with an arm64 Go toolchain and qemu-user; published binaries stay amd64 until an arm64 machine has run the tests |
+| OpenRC and Alpine | the platform layer knows OpenRC and apk; the services Haznedar runs itself (WebDAV, S3) are systemd units so far |
 
 Nothing here is dropped or postponed indefinitely; the order follows what protects data first.

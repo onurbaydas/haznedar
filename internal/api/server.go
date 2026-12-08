@@ -12,10 +12,13 @@ import (
 	"net"
 	"net/http"
 	"path"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/onurbaydas/haznedar/internal/app"
+	"github.com/onurbaydas/haznedar/internal/audit"
 	"github.com/onurbaydas/haznedar/internal/auth"
 )
 
@@ -26,6 +29,35 @@ type Server struct {
 	UI   fs.FS // the built web UI; nil serves a short notice
 	Log  *slog.Logger
 	mux  *http.ServeMux
+
+	auditOnce sync.Once
+	auditLog  *audit.Log
+}
+
+// Audit returns the audit log, kept in the state directory.
+func (s *Server) Audit() *audit.Log {
+	s.auditOnce.Do(func() { s.auditLog = audit.New(filepath.Join(s.App.StateDir, "audit.log")) })
+	return s.auditLog
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) { w.status = code; w.ResponseWriter.WriteHeader(code) }
+
+// record runs h and writes the request to the audit log when it may change something.
+func (s *Server) record(h http.HandlerFunc, w http.ResponseWriter, r *http.Request, user, from string) {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		h(w, r)
+		return
+	}
+	sw := &statusWriter{ResponseWriter: w, status: 200}
+	h(sw, r)
+	if err := s.Audit().Add(audit.Entry{User: user, From: from, Action: r.Method + " " + r.URL.Path, Status: sw.status}); err != nil && s.Log != nil {
+		s.Log.Warn("audit log", "error", err)
+	}
 }
 
 type ctxKey int
@@ -67,7 +99,7 @@ func (s *Server) secure(next http.Handler) http.Handler {
 func (s *Server) guard(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if u, ok := r.Context().Value(userKey).(string); ok && u != "" {
-			h(w, r) // local socket, already authenticated by peer credentials
+			s.record(h, w, r, u, "local") // local socket, already authenticated by peer credentials
 			return
 		}
 		if bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
@@ -76,7 +108,7 @@ func (s *Server) guard(h http.HandlerFunc) http.HandlerFunc {
 				writeErr(w, http.StatusUnauthorized, "invalid API token")
 				return
 			}
-			h(w, r.WithContext(context.WithValue(r.Context(), userKey, u)))
+			s.record(h, w, r.WithContext(context.WithValue(r.Context(), userKey, u)), u, clientAddr(r)+" (API token)")
 			return
 		}
 		c, err := r.Cookie(sessionCookie)
@@ -93,7 +125,7 @@ func (s *Server) guard(h http.HandlerFunc) http.HandlerFunc {
 			writeErr(w, http.StatusForbidden, "missing or wrong CSRF token")
 			return
 		}
-		h(w, r.WithContext(context.WithValue(r.Context(), userKey, sess.User)))
+		s.record(h, w, r.WithContext(context.WithValue(r.Context(), userKey, sess.User)), sess.User, clientAddr(r))
 	}
 }
 
@@ -163,6 +195,9 @@ func (s *Server) ui(w http.ResponseWriter, r *http.Request) {
 func clientAddr(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
+		if r.RemoteAddr == "" || r.RemoteAddr == "@" {
+			return "local" // the root socket (unix sockets have no address)
+		}
 		return r.RemoteAddr
 	}
 	return host

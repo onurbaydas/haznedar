@@ -115,6 +115,7 @@ func serve(ctx context.Context, stateDir string, args []string) error {
 	go watchdog(ctx)
 	go a.SnapshotScheduler(ctx)
 	go a.MonitorLoop(ctx)
+	go a.TaskScheduler(ctx)
 
 	select {
 	case <-ctx.Done():

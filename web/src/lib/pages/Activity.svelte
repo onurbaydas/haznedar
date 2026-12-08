@@ -4,11 +4,12 @@
   import { watching } from '../jobs.svelte'
   import Health from '../components/Health.svelte'
 
-  let tab = $state('jobs'), jobs = $state<any[]>([]), ledger = $state<any[]>([]), commands = $state<string[]>([]), error = $state('')
+  let tab = $state('jobs'), jobs = $state<any[]>([]), ledger = $state<any[]>([]), commands = $state<string[]>([]), audit = $state<any[]>([]), error = $state('')
   async function load() {
     try {
       if (tab === 'jobs') jobs = list(await api('GET', '/jobs'))
       if (tab === 'ledger') ledger = list(await api('GET', '/ledger'))
+      if (tab === 'audit') audit = list(await api('GET', '/audit'))
       if (tab === 'commands') commands = list(await api('GET', '/commands'))
       error = ''
     } catch (e) { error = errorText(e) }
@@ -24,6 +25,7 @@
   <div class="tabs" role="tablist">
     <button role="tab" aria-selected={tab === 'jobs'} class:on={tab === 'jobs'} onclick={() => (tab = 'jobs')}>{t('What was done')}</button>
     <button role="tab" aria-selected={tab === 'ledger'} class:on={tab === 'ledger'} onclick={() => (tab = 'ledger')}>{t('Changes to the system')}</button>
+    <button role="tab" aria-selected={tab === 'audit'} class:on={tab === 'audit'} onclick={() => (tab = 'audit')}>{t('Who did what')}</button>
     <button role="tab" aria-selected={tab === 'commands'} class:on={tab === 'commands'} onclick={() => (tab = 'commands')}>{t('Commands')}</button>
   </div>
   {#if error}<div class="notice bad">{error}</div>{/if}
@@ -45,6 +47,14 @@
           {/each}</tbody></table>
         </details>
       {:else}<p class="muted">{t('Haznedar has not changed anything on this server yet.')}</p>{/each}
+    {:else if tab === 'audit'}
+      <div class="row"><p class="muted">{t('Sign-ins, refused sign-ins and every change made through the web interface, the API or the command line.')}</p><span class="spacer"></span>
+        <a href="/api/v1/audit?format=csv" download>{t('Download as CSV')}</a></div>
+      <table><thead><tr><th>{t('When')}</th><th>{t('Who')}</th><th>{t('From')}</th><th>{t('What')}</th><th>{t('Result')}</th></tr></thead>
+        <tbody>{#each audit as a}
+          <tr><td class="nowrap">{when(a.time)}</td><td>{a.user}</td><td class="muted small">{a.from}</td><td class="mono small">{a.action}{#if a.detail} <span class="muted">{a.detail}</span>{/if}</td>
+            <td>{#if a.status}<span class="badge {a.status < 400 ? 'b-ok' : 'b-bad'}">{a.status}</span>{/if}</td></tr>
+        {:else}<tr><td colspan="5" class="muted">{t('Nothing yet.')}</td></tr>{/each}</tbody></table>
     {:else}
       <p class="muted">{t('The latest commands Haznedar ran, newest last. Passwords are never shown.')}</p>
       <pre class="mono log">{commands.join('\n') || t('Nothing yet.')}</pre>
@@ -57,5 +67,5 @@
   .tabs button { border: 0; background: none; height: 38px; padding: 0 16px; color: var(--muted); position: relative; }
   .tabs button:hover:not(:disabled) { color: var(--text); }
   .tabs .on { color: var(--text); } .tabs .on::after { content: ''; position: absolute; left: 16px; right: 16px; bottom: -1px; height: 2px; background: var(--accent); }
-  .small { font-size: 12px; } .log { white-space: pre-wrap; background: var(--panel-2); padding: 10px; border-radius: var(--radius-sm); max-height: 60vh; overflow: auto; margin: 0; }
+  .small { font-size: 12px; } .nowrap { white-space: nowrap; } .log { white-space: pre-wrap; background: var(--panel-2); padding: 10px; border-radius: var(--radius-sm); max-height: 60vh; overflow: auto; margin: 0; }
 </style>

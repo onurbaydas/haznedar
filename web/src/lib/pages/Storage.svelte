@@ -7,9 +7,18 @@
   import Health from '../components/Health.svelte'
   import Dialog from '../components/Dialog.svelte'
   import PoolWizard from '../components/PoolWizard.svelte'
+  import PoolDisks from '../components/PoolDisks.svelte'
+  import Adopt from '../components/Adopt.svelte'
+  import Quotas from '../components/Quotas.svelte'
   let { system }: { system: any } = $props()
 
   let pools = $state<any[]>([]), disks = $state<any[]>([]), error = $state('')
+  let changing = $state<any>(null), adopting = $state(false), quotas = $state(false), grewMsg = $state('')
+  async function grow(p: any) {
+    grewMsg = ''
+    try { const r = await api('POST', `/pools/${p.name}/grow`); grewMsg = r.grew ? t('Pool {name} now uses all of its disks’ space.', { name: p.name }) : t('There was no unused space to add.'); load() }
+    catch (e) { error = errorText(e) }
+  }
   let wizard = $state(false), removing = $state<any>(null), smart = $state<any>(null)
 
   async function load() {
@@ -44,8 +53,11 @@
 
 <div class="page">
   <div class="page-head"><h1>{t('Storage')}</h1><span class="spacer"></span>
+    <button onclick={() => (quotas = true)} disabled={!pools.length}>{t('Quotas')}</button>
+    <button onclick={() => (adopting = true)}>{t('Adopt existing…')}</button>
     <button class="primary" onclick={() => (wizard = true)} disabled={!disks.some(d => d.state === 'free' || d.state === 'data')}>{t('New pool')}</button></div>
   {#if error}<div class="notice bad">{error}</div>{/if}
+  {#if grewMsg}<div class="notice ok">{grewMsg}</div>{/if}
 
   <section class="panel">
     <h2>{t('Pools')}</h2>
@@ -57,6 +69,8 @@
           {#if p.encrypted}<span class="badge b-info">🔒 {t('Encrypted')}</span>{/if}
           {#if p.adopted}<span class="badge b-muted">{t('Adopted')}</span>{/if}
           <span class="spacer"></span>
+          {#if p.type !== 'single'}<button onclick={() => (changing = p)}>{t('Disks…')}</button>{/if}
+          <button onclick={() => grow(p)} title={t('Use space added to the disks, after they were replaced by bigger ones or grown')}>{t('Grow')}</button>
           <button class="danger" onclick={() => startRemove(p)}>{t('Remove…')}</button>
         </div>
         <div class="row muted"><span>{t('{used} used of {size}', { used: bytes(p.used), size: bytes(p.size) })}</span><span>·</span><span class="mono">{p.mountpoint}</span>
@@ -64,8 +78,8 @@
         <div class="bar" class:warn={p.size && p.used / p.size > 0.85}><i style="width:{p.size ? Math.min(100, p.used / p.size * 100) : 0}%"></i></div>
         {#each p.problems || [] as pr}<div class="notice warn">{pr}</div>{/each}
         <details><summary>{t('Disks and details')}</summary>
-          <table><thead><tr><th>{t('Disk')}</th><th>{t('State')}</th></tr></thead>
-            <tbody>{#each p.members || [] as m}<tr><td class="mono">{m.path}</td><td><Health status={m.state} /></td></tr>{/each}</tbody></table>
+          <table><thead><tr><th>{t('Disk')}</th><th>{t('Role')}</th><th>{t('State')}</th></tr></thead>
+            <tbody>{#each p.members || [] as m}<tr><td class="mono">{m.path}</td><td class="muted">{m.group || ''} {m.class && m.class !== 'data' ? t(m.class) : ''}</td><td><Health status={m.state} /></td></tr>{/each}</tbody></table>
           {#if p.detail}<pre class="mono detail">{p.detail}</pre>{/if}
         </details>
       </article>
@@ -96,6 +110,10 @@
 {#if wizard}
   <PoolWizard {disks} caps={system?.pools} onclose={() => (wizard = false)} oncreated={() => { wizard = false; load() }} />
 {/if}
+
+{#if changing}<PoolDisks pool={changing} {disks} onclose={() => (changing = null)} ondone={load} />{/if}
+{#if adopting}<Adopt onclose={() => (adopting = false)} ondone={load} />{/if}
+{#if quotas}<Quotas onclose={() => (quotas = false)} />{/if}
 
 {#if removing}
   <Dialog title={t('Remove pool {name}', { name: removing.name })} onclose={() => (removing = null)}>

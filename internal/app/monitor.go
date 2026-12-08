@@ -186,6 +186,7 @@ func (a *App) CheckNow(ctx context.Context, forceSMART bool) error {
 	defer monMu.Unlock()
 	now := time.Now()
 	pools := a.Pools(ctx)
+	a.tidyPools(ctx, pools)
 	ds, err := storage.ListDisks(ctx, a.Host.Runner)
 	if err != nil {
 		return err
@@ -235,6 +236,7 @@ func (a *App) CheckNow(ctx context.Context, forceSMART bool) error {
 	for _, p := range pools {
 		issues = append(issues, monitor.PoolIssues(p)...)
 	}
+	issues = append(issues, a.taskIssues()...)
 
 	st, _ := a.alertColl().Get("alerts")
 	next, ch := monitor.Track(st.Open, issues, func(id string) bool { return asleep[id] }, now)

@@ -172,10 +172,13 @@ func (a *App) RemovePool(ctx context.Context, name string, destroy bool, confirm
 		Title:  "Stop using the pool",
 		Detail: "unmount it, remove its mount unit and configuration",
 		Do: func(ctx context.Context, tx *engine.Tx) error {
-			if p.Type == storage.TypeZFS && !destroy {
+			if p.Type == storage.TypeZFS && !destroy && !p.Adopted {
 				if _, err := tx.Run(ctx, "zpool", "export", p.Name); err != nil {
 					return err
 				}
+			}
+			if err := removePoolOwners(ctx, tx, a.Engine, p); err != nil {
+				return err
 			}
 			return tx.RemoveOwner(ctx, p.Owner())
 		},

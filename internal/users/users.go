@@ -179,7 +179,7 @@ func CreatePlan(req Request) engine.Plan {
 				argv = append(argv, "-G", strings.Join(req.Groups, ","))
 			}
 			argv = append(argv, req.Name)
-			return tx.Exec(ctx, "create user "+req.Name, argv, []string{"userdel", req.Name}, false)
+			return tx.Exec(ctx, "create user "+req.Name, argv, userUndo(req.Name), false)
 		}},
 		engine.Step{Title: "Set the password", Detail: "chpasswd and smbpasswd, password passed on stdin", Do: func(ctx context.Context, tx *engine.Tx) error {
 			return setPassword(ctx, tx, req.Name, req.Password, true)
@@ -261,4 +261,17 @@ func MembersPlan(name string, members []string) engine.Plan {
 			return err
 		},
 	}}}
+}
+
+// userUndo deletes an account Haznedar created; one that is gone already counts as undone.
+// useradd also makes an empty mailbox where CREATE_MAIL_SPOOL=yes (RHEL, Fedora) and userdel
+// keeps it: an empty mailbox of that account is removed with it.
+func userUndo(name string) []string {
+	return []string{"sh", "-c", `id -u "$1" >/dev/null 2>&1 || exit 0
+u=$(id -u "$1")
+userdel "$1" || exit $?
+for f in /var/spool/mail/"$1" /var/mail/"$1"; do
+	if [ -f "$f" ] && [ ! -s "$f" ] && [ "$(stat -c %u "$f")" = "$u" ]; then rm -f "$f"; fi
+done
+exit 0`, "sh", name}
 }

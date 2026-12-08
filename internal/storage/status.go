@@ -29,6 +29,11 @@ type PoolStatus struct {
 type Member struct {
 	Path  string `json:"path"`
 	State string `json:"state"` // online, faulted, removed, spare, rebuilding …
+	// Class is what the disk does in the pool: data (default), spare, cache, log, special.
+	Class string `json:"class,omitempty"`
+	// Group is the ZFS vdev the disk is part of ("mirror-0", "raidz1-0"); "" for a disk that
+	// is a vdev by itself.
+	Group string `json:"group,omitempty"`
 }
 
 // Status reads the live state of p.
@@ -99,10 +104,13 @@ func zfsStatus(ctx context.Context, r sysrun.Runner, s *PoolStatus) {
 }
 
 // parseZpoolStatus reads the device table, scan line and error summary of `zpool status -P`.
+// The table's indentation tells the pool line (0), top-level vdevs and class headers (logs,
+// cache, spares, special: 0 or 2) and the disks below them.
 func parseZpoolStatus(st string, problems []string) ([]Member, string, []string) {
 	var members []Member
 	var activity string
 	inConfig := false
+	class, group := "data", ""
 	for _, l := range strings.Split(st, "\n") {
 		t := strings.TrimSpace(l)
 		switch {
@@ -119,14 +127,47 @@ func parseZpoolStatus(st string, problems []string) ([]Member, string, []string)
 		case inConfig && t == "":
 			inConfig = false
 		case inConfig:
+			indent := len(strings.TrimLeft(l, "\t")) - len(strings.TrimLeft(strings.TrimLeft(l, "\t"), " "))
 			f := strings.Fields(t)
-			if len(f) >= 2 && strings.HasPrefix(f[0], "/") {
-				m := Member{Path: f[0], State: strings.ToLower(f[1])}
-				if len(f) >= 5 && (f[2] != "0" || f[3] != "0" || f[4] != "0") {
-					problems = append(problems, fmt.Sprintf("%s has errors (read %s, write %s, checksum %s)", filepath.Base(f[0]), f[2], f[3], f[4]))
-				}
-				members = append(members, m)
+			if len(f) == 0 {
+				continue
 			}
+			if indent == 0 {
+				switch f[0] {
+				case "logs":
+					class = "log"
+				case "cache":
+					class = "cache"
+				case "spares":
+					class = "spare"
+				case "special":
+					class = "special"
+				case "dedup":
+					class = "dedup"
+				default:
+					class = "data" // the pool's own line
+				}
+				group = ""
+				continue
+			}
+			if !strings.HasPrefix(f[0], "/") {
+				// A vdev: mirror-0, raidz2-1, replacing-0, spare-0 …
+				if indent <= 2 {
+					group = f[0]
+				}
+				continue
+			}
+			if indent <= 2 {
+				group = ""
+			}
+			m := Member{Path: f[0], Class: class, Group: group}
+			if len(f) >= 2 {
+				m.State = strings.ToLower(f[1])
+			}
+			if len(f) >= 5 && (f[2] != "0" || f[3] != "0" || f[4] != "0") {
+				problems = append(problems, fmt.Sprintf("%s has errors (read %s, write %s, checksum %s)", filepath.Base(f[0]), f[2], f[3], f[4]))
+			}
+			members = append(members, m)
 		}
 	}
 	return members, activity, problems
@@ -183,17 +224,18 @@ func mdStatus(ctx context.Context, r sysrun.Runner, s *PoolStatus) {
 			continue
 		}
 		state := readSys(sys + e.Name() + "/state")
-		st := "online"
+		st, cls := "online", ""
 		switch {
 		case strings.Contains(state, "faulty"):
 			st = "faulted"
 			s.Problems = append(s.Problems, strings.TrimPrefix(e.Name(), "dev-")+" has failed")
-		case strings.Contains(state, "spare"):
-			st = "spare"
+		case strings.Contains(state, "spare") && readSys(sys+e.Name()+"/slot") == "none":
+			// A spare waits with no slot; a disk being rebuilt into the array has one.
+			st, cls = "spare", "spare"
 		case !strings.Contains(state, "in_sync"):
 			st = "rebuilding"
 		}
-		s.Members = append(s.Members, Member{Path: "/dev/" + strings.TrimPrefix(e.Name(), "dev-"), State: st})
+		s.Members = append(s.Members, Member{Path: "/dev/" + strings.TrimPrefix(e.Name(), "dev-"), State: st, Class: cls})
 	}
 	if mm := readSys(sys + "mismatch_cnt"); mm != "" && mm != "0" && s.Activity == "" {
 		s.Problems = append(s.Problems, "the last check found "+mm+" mismatched sectors")

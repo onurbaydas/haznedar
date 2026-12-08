@@ -26,6 +26,7 @@ const (
 	PkgQuota       Pkg = "quota"
 	PkgAvahi       Pkg = "avahi"
 	PkgWsdd        Pkg = "wsdd"
+	PkgWsddServer  Pkg = "wsdd-server" // Debian/Ubuntu: the systemd service, split from wsdd in 0.7.1
 	PkgRealmd      Pkg = "realmd"
 	PkgSSSD        Pkg = "sssd"
 	PkgADCli       Pkg = "adcli"
@@ -42,6 +43,7 @@ const (
 	PkgNtfs        Pkg = "ntfs-3g"
 	PkgMsmtp       Pkg = "msmtp"
 	PkgSemanage    Pkg = "semanage"
+	PkgWinbind     Pkg = "winbind"
 )
 
 // PkgSpec says how a logical package is installed on a family.
@@ -132,6 +134,7 @@ var pkgTable = map[Pkg]map[Family]PkgSpec{
 		Debian: {Names: []string{"avahi-daemon"}}, RHEL: {Names: []string{"avahi"}}, Fedora: {Names: []string{"avahi"}},
 		SUSE: {Names: []string{"avahi"}}, Arch: {Names: []string{"avahi"}}, Alpine: {Names: []string{"avahi"}},
 	},
+	PkgWsddServer: {Debian: {Names: []string{"wsdd-server"}}},
 	PkgWsdd: {
 		Debian: {Names: []string{"wsdd"}}, Fedora: {Names: []string{"wsdd"}}, Arch: {Names: []string{"wsdd"}},
 		RHEL: {Note: "wsdd is not packaged for RHEL-family systems; Windows finds the server by name or address"},
@@ -147,6 +150,14 @@ var pkgTable = map[Pkg]map[Family]PkgSpec{
 		Arch: {Names: []string{"sssd"}}, Alpine: {Note: "sssd needs glibc NSS; Alpine uses musl"},
 	},
 	PkgADCli: same("adcli"),
+	PkgWinbind: {
+		Debian: {Names: []string{"winbind", "libnss-winbind", "libpam-winbind", "samba-common-bin"}},
+		RHEL:   {Names: []string{"samba-winbind", "samba-winbind-clients", "oddjob-mkhomedir"}},
+		Fedora: {Names: []string{"samba-winbind", "samba-winbind-clients", "oddjob-mkhomedir"}},
+		SUSE:   {Names: []string{"samba-winbind"}},
+		Arch:   {Note: "realmd, which joins the domain, is only in the AUR"},
+		Alpine: {Note: "no realmd"},
+	},
 	PkgKrb5: {
 		Debian: {Names: []string{"krb5-user"}}, RHEL: {Names: []string{"krb5-workstation"}}, Fedora: {Names: []string{"krb5-workstation"}},
 		SUSE: {Names: []string{"krb5-client"}}, Arch: {Names: []string{"krb5"}}, Alpine: {Names: []string{"krb5"}},

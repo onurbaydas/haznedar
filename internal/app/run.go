@@ -5,6 +5,7 @@ import (
 
 	"github.com/onurbaydas/haznedar/internal/engine"
 	"github.com/onurbaydas/haznedar/internal/jobs"
+	"github.com/onurbaydas/haznedar/internal/sysrun"
 )
 
 func (a *App) run(p engine.Plan, user string, wait bool, onSuccess func() error) *jobs.Job {
@@ -21,3 +22,6 @@ func removeOwnerPlan(title, owner string) engine.Plan {
 		Do: func(ctx context.Context, tx *engine.Tx) error { return tx.RemoveOwner(ctx, owner) },
 	}}}
 }
+
+// sysCmd is a command without stdin, for a.Host.Runner.Run.
+func sysCmd(argv ...string) sysrun.Cmd { return sysrun.Cmd{Argv: argv} }

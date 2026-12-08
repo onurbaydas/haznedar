@@ -11,6 +11,8 @@
   import Users from './lib/pages/Users.svelte'
   import Activity from './lib/pages/Activity.svelte'
   import Monitoring from './lib/pages/Monitoring.svelte'
+  import Protection from './lib/pages/Protection.svelte'
+  import Services from './lib/pages/Services.svelte'
   import Settings from './lib/pages/Settings.svelte'
 
   let user = $state<string | null>(null)
@@ -41,6 +43,8 @@
     { path: '/storage', label: 'Storage' },
     { path: '/shares', label: 'Shares' },
     { path: '/users', label: 'Users' },
+    { path: '/protection', label: 'Data protection' },
+    { path: '/services', label: 'Services' },
     { path: '/monitoring', label: 'Monitoring' },
     { path: '/activity', label: 'Activity' },
     { path: '/settings', label: 'Settings' },
@@ -95,6 +99,8 @@
     {:else if section === '/storage'}<Storage {system} />
     {:else if section === '/shares'}<Shares />
     {:else if section === '/users'}<Users />
+    {:else if section === '/protection'}<Protection />
+    {:else if section === '/services'}<Services />
     {:else if section === '/monitoring'}<Monitoring />
     {:else if section === '/activity'}<Activity />
     {:else if section === '/settings'}<Settings {system} />

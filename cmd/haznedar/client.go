@@ -83,6 +83,14 @@ func viaDaemon(ctx context.Context, cmd string, args []string) error {
 		var v map[string]any
 		return v, readJSON(args[i], &v)
 	}
+	if _, ok := apiCmds[cmd]; ok {
+		return runAPICmd(cmd, args, func(method, path string, b []byte) ([]byte, int, error) {
+			if b == nil {
+				return call(method, path, nil)
+			}
+			return call(method, path, json.RawMessage(b))
+		})
+	}
 	has := func(f string) bool { return slices.Contains(args, f) }
 	switch cmd {
 	case "info":

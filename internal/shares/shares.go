@@ -79,9 +79,7 @@ func (s *Share) Validate(knownUsers, knownGroups map[string]bool) error {
 	if !shareNameRE.MatchString(s.Name) || strings.EqualFold(s.Name, "global") || strings.EqualFold(s.Name, "homes") || strings.EqualFold(s.Name, "printers") {
 		return fmt.Errorf("share name %q: letters, digits, '.', '_' and '-', up to 63 characters; not global, homes or printers", s.Name)
 	}
-	if !s.SMB.Enabled && !s.NFS.Enabled {
-		return fmt.Errorf("choose at least one way to share it (SMB or NFS)")
-	}
+	// Neither SMB nor NFS is fine: the folder can be used by WebDAV, FTP, SFTP, S3 or tasks.
 	if strings.ContainsAny(s.Comment, "\n\r[]") {
 		return fmt.Errorf("the description cannot contain line breaks or brackets")
 	}
