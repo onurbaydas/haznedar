@@ -1,12 +1,13 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
+  import { t } from '../i18n.svelte'
   let { title, onclose, children, wide = false }: { title: string; onclose: () => void; children: Snippet; wide?: boolean } = $props()
   let el: HTMLDialogElement
   $effect(() => { el.showModal(); return () => el.close() })
 </script>
 
 <dialog bind:this={el} class:wide onclose={onclose} aria-label={title}>
-  <header><h2>{title}</h2><button class="link" onclick={onclose} aria-label="Close">✕</button></header>
+  <header><h2>{title}</h2><button class="link" onclick={onclose} aria-label={t('Close')}>✕</button></header>
   <div class="body">{@render children()}</div>
 </dialog>
 

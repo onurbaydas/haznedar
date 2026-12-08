@@ -100,4 +100,6 @@ details[open] > summary::before { transform: rotate(90deg); }
 details > summary::-webkit-details-marker { display: none; }
 pre { margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* Narrow screens: a wide table scrolls inside its panel instead of widening the page. */
+@media (max-width: 860px) { .panel { min-width: 0; overflow-x: auto; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

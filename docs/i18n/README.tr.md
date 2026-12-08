@@ -5,7 +5,21 @@ Diskler, havuzlar, paylaşımlar, anlık görüntüler, yedekler ve dosya servis
 
 <p align="center">
 <a href="../../README.md">English</a> ·
-Türkçe
+Türkçe ·
+<a href="README.de.md">Deutsch</a> ·
+<a href="README.fr.md">Français</a> ·
+<a href="README.es.md">Español</a> ·
+<a href="README.pt-BR.md">Português</a> ·
+<a href="README.it.md">Italiano</a> ·
+<a href="README.pl.md">Polski</a> ·
+<a href="README.nl.md">Nederlands</a> ·
+<a href="README.ru.md">Русский</a> ·
+<a href="README.uk.md">Українська</a> ·
+<a href="README.zh-CN.md">简体中文</a> ·
+<a href="README.zh-TW.md">繁體中文</a> ·
+<a href="README.ja.md">日本語</a> ·
+<a href="README.ko.md">한국어</a> ·
+<a href="README.ar.md">العربية</a>
 </p>
 
 <p align="center">
@@ -24,7 +38,7 @@ Türkçe
   <a href="https://github.com/onurbaydas/haznedar/discussions">Tartışmalar</a>
 </p>
 
-<p align="center"><img src="../assets/screenshots/overview.png" alt="Haznedar genel bakış sayfası" width="100%"></p>
+<p align="center"><img src="../assets/screenshots/tour.gif" alt="Haznedar turu" width="100%"></p>
 
 NAS sistemlerinin çoğu işletim sisteminizin *yerine geçmek* ister: makineyi baştan kurar ve
 ona teslim edersiniz. Haznedar ise zaten kullandığınız Debian, Ubuntu, Fedora, Rocky, Alma,

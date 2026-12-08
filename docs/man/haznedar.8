@@ -1,0 +1,185 @@
+.Dd December 9, 2026
+.Dt HAZNEDAR 8
+.Os
+.Sh NAME
+.Nm haznedar
+.Nd storage manager for the Linux you already run
+.Sh SYNOPSIS
+.Nm
+.Cm install
+.Nm
+.Cm serve
+.Op Fl listen Ar address
+.Op Fl tls Cm on | off
+.Op Fl auth Cm pam | none
+.Op Fl debug
+.Nm
+.Ar command
+.Op Ar arguments
+.Nm
+.Cm uninstall
+.Op Fl -yes
+.Sh DESCRIPTION
+.Nm
+turns an existing Linux server into a NAS: disks, pools (ZFS, Btrfs, Linux RAID, LVM, single
+disks, LUKS2 encryption), SMB and NFS shares, snapshots, replication, backups, cloud sync,
+WebDAV, SFTP, FTP, S3, iSCSI, DLNA and alerts, from a web interface on port 8421, this command
+line and a REST API.
+.Pp
+Every change
+.Nm
+makes to the system \(em packages, files under
+.Pa /etc ,
+units, services, firewall rules, accounts, mounts, SELinux settings \(em runs as a transaction
+and is recorded in a ledger.
+A failed step undoes the steps before it;
+.Cm uninstall
+undoes everything that is recorded.
+Pools, datasets, shared files and users' data are never removed by an uninstall.
+.Pp
+Most commands are sent to the running service through
+.Pa /run/haznedar/haznedar.sock ;
+when the service is not running they run in the command's own process.
+All commands need root.
+.Sh COMMANDS
+.Bl -tag -width Ds
+.It Cm install
+Set
+.Nm
+up as a service: copy the binary to
+.Pa /usr/local/bin ,
+create the unit, open port 8421 when firewalld or ufw is active, start it and wait until the
+web interface answers.
+Run again with a newer binary to upgrade.
+A first install that does not come up is undone completely.
+.It Cm serve
+Run the service in the foreground (systemd or OpenRC starts it).
+.It Cm uninstall Op Fl -yes
+Undo every change in the ledger, newest first, then remove
+.Pa /var/lib/haznedar .
+Asks for confirmation unless
+.Fl -yes
+is given; when the answer is no, nothing is changed and the service keeps running.
+Files changed by hand after
+.Nm
+wrote them are left as they are and listed.
+.It Cm info
+What
+.Nm
+knows about this system: distribution, init system, package manager, pool types offered.
+.It Cm disks , Cm pools , Cm shares , Cm users , Cm jobs , Cm tasks , Cm services , Cm volumes
+List disks with their health, pools, shares, users and groups, recent jobs, protection
+tasks, services, iSCSI volumes.
+.It Cm pool-create Ar json
+Create a pool; the JSON is the same as the API's, and
+.Ql -
+reads it from standard input.
+.It Cm share-save Ar json
+Create or change a share.
+.It Cm snapshot-take Ar share Op Ar note
+Take a snapshot of a share.
+.It Cm snapshot-restore Ar share Ar snapshot
+Put the share's files back as they were in the snapshot; the current state is kept as a
+snapshot first.
+.It Cm user-create Ar name
+Create a share user; the password is read from standard input.
+.It Cm alerts
+Check pools and disks now and list open problems.
+.It Cm ledger
+Print every change
+.Nm
+has made to this system.
+.It Cm version
+Print the version.
+.It Cm help
+List every command with a short description and an example.
+.El
+.Pp
+Every other command
+.Po
+.Cm pool-disks ,
+.Cm quota-set ,
+.Cm task-save ,
+.Cm service-set ,
+.Cm config-export
+and more
+.Pc
+is one API call, the same the web interface makes;
+.Nm Cm help
+lists them all.
+.Sh SERVE OPTIONS
+.Bl -tag -width Ds
+.It Fl listen Ar address
+Address for the web interface and API.
+Default:
+.Ql 0.0.0.0:8421 .
+.It Fl tls Cm on | off
+.Cm on
+(default) uses a self-signed certificate made on the first start, which can be replaced;
+.Cm off
+is only for running behind a TLS proxy.
+.It Fl auth Cm pam | none
+Sign-in through PAM (default).
+.Cm none
+is for development and is refused unless the address is on localhost.
+.It Fl debug
+Log every command run on the host.
+.El
+.Pp
+To change the options of the installed service, use a drop-in:
+.Ql systemctl edit haznedar .
+.Sh ENVIRONMENT
+.Bl -tag -width Ds
+.It Ev HAZNEDAR_STATE
+State directory.
+Default:
+.Pa /var/lib/haznedar .
+.El
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa /var/lib/haznedar
+The ledger, settings, job history and audit log.
+.It Pa /var/lib/haznedar/tls.crt , Pa /var/lib/haznedar/tls.key
+The web certificate, self-signed on the first start.
+Replace both with your own and restart the service to use a real certificate.
+.It Pa /run/haznedar/haznedar.sock
+The command line's connection to the service (root only).
+.It Pa /etc/systemd/system/haznedar.service
+The service, when systemd is the init system.
+.It Pa /var/log/haznedar.log
+The service's log under OpenRC; under systemd:
+.Ql journalctl -u haznedar .
+.El
+.Sh EXIT STATUS
+.Ex -std
+A command line without a command exits with 2.
+.Sh EXAMPLES
+Install, then list the disks:
+.Bd -literal -offset indent
+curl -fsSL https://github.com/onurbaydas/haznedar/releases/latest/download/install.sh | sudo sh
+sudo haznedar disks
+.Ed
+.Pp
+Take a snapshot of the share
+.Ql family
+before a big change:
+.Bd -literal -offset indent
+sudo haznedar snapshot-take family "before reorganizing"
+.Ed
+.Pp
+Remove Haznedar and every change it made, without a question:
+.Bd -literal -offset indent
+sudo haznedar uninstall --yes
+.Ed
+.Sh SEE ALSO
+.Xr journalctl 1 ,
+.Xr systemctl 1 ,
+.Xr smb.conf 5 ,
+.Xr exports 5 ,
+.Xr zfs 8 ,
+.Xr btrfs 8 ,
+.Xr mdadm 8
+.Pp
+.Lk https://github.com/onurbaydas/haznedar
+.Sh AUTHORS
+.An Onur Baydas

@@ -5,7 +5,21 @@ Disks, pools, shares, snapshots, backups and file services from one web interfac
 
 <p align="center">
 English ·
-<a href="docs/i18n/README.tr.md">Türkçe</a>
+<a href="docs/i18n/README.tr.md">Türkçe</a> ·
+<a href="docs/i18n/README.de.md">Deutsch</a> ·
+<a href="docs/i18n/README.fr.md">Français</a> ·
+<a href="docs/i18n/README.es.md">Español</a> ·
+<a href="docs/i18n/README.pt-BR.md">Português</a> ·
+<a href="docs/i18n/README.it.md">Italiano</a> ·
+<a href="docs/i18n/README.pl.md">Polski</a> ·
+<a href="docs/i18n/README.nl.md">Nederlands</a> ·
+<a href="docs/i18n/README.ru.md">Русский</a> ·
+<a href="docs/i18n/README.uk.md">Українська</a> ·
+<a href="docs/i18n/README.zh-CN.md">简体中文</a> ·
+<a href="docs/i18n/README.zh-TW.md">繁體中文</a> ·
+<a href="docs/i18n/README.ja.md">日本語</a> ·
+<a href="docs/i18n/README.ko.md">한국어</a> ·
+<a href="docs/i18n/README.ar.md">العربية</a>
 </p>
 
 <p align="center">
@@ -37,7 +51,7 @@ English ·
 <tr><td align="center"><sub>binary, web interface built in</sub></td><td align="center"><sub>databases</sub></td><td align="center"><sub>systems tested on real VMs</sub></td><td align="center"><sub>changes left behind by an uninstall</sub></td></tr>
 </table>
 
-<p align="center"><img src="docs/assets/screenshots/overview.png" alt="Haznedar's overview page: capacity, pools, disks and shares at a glance" width="100%"></p>
+<p align="center"><img src="docs/assets/screenshots/tour.gif" alt="A tour of Haznedar: overview, storage, the new-pool wizard, shares, snapshots, data protection, services, monitoring, activity and the dark theme" width="100%"></p>
 
 Most NAS systems want to *be* your operating system: you reinstall the machine and hand it
 over. Haznedar is a program you install on the Debian, Ubuntu, Fedora, Rocky, Alma, Arch or
@@ -175,7 +189,8 @@ sudo haznedar uninstall
 ```
 
 Supported systems, and why others are not (yet): [docs/support.md](docs/support.md). Details:
-[docs/install.md](docs/install.md) · Using it: [docs/usage.md](docs/usage.md).
+[docs/install.md](docs/install.md) · Using it: [docs/usage.md](docs/usage.md) · The manual page:
+[`haznedar(8)`](docs/man/haznedar.8) (`man ./haznedar.8`, also attached to each release).
 
 <details>
 <summary><b>Tested systems</b></summary>
@@ -233,7 +248,8 @@ Not a coder? That helps just as much:
 
 - 🧪 **Run it** on a system we have not tested ([Debian 11, Ubuntu 22.04, RHEL 8, Leap 16…](https://github.com/onurbaydas/haznedar/issues/18)) and tell us how it went in [#5](https://github.com/onurbaydas/haznedar/issues/5).
 - 🔧 **Test what we cannot reach**: [arm64 boards](https://github.com/onurbaydas/haznedar/issues/19), [a real UPS](https://github.com/onurbaydas/haznedar/issues/26), [an Active Directory domain](https://github.com/onurbaydas/haznedar/issues/25).
-- ♿ **Use it with a screen reader or only a keyboard** and [tell us what is hard](https://github.com/onurbaydas/haznedar/issues/33).
+- ♿ **Use it with a screen reader or only a keyboard** and [tell us what is hard](https://github.com/onurbaydas/haznedar/issues/33) ([what has been checked so far](ACCESSIBILITY.md)).
+- 🌍 **Improve a translation** of this README in [`docs/i18n`](docs/i18n): they were written with an AI and native speakers will do better.
 - 🔍 **Review the security-sensitive parts**: it runs as root and handles sign-in (`internal/auth`, `internal/api`). Report problems privately, see [SECURITY.md](SECURITY.md).
 - 📣 **Tell someone** who runs a homelab or a family NAS.
 
