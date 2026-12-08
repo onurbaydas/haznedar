@@ -54,6 +54,7 @@ real (virtual) machine; the test that proves it is named next to it.
 | 2026-12-08 | Fedora 44 (Btrfs raid1, SELinux enforcing) | e2e-features btrfs | all pass, identical |
 | 2026-12-08 | Rocky Linux 10 (ZFS mirror from the OpenZFS kmod repository, SELinux enforcing) | e2e-features zfs (no wsdd on RHEL) | all pass, identical (after the zfs.repo fix below) |
 | 2026-12-08 | Arch Linux (Btrfs raid1) | e2e-features btrfs; SFTP refused with the reason (pam_shells), iSCSI refused (targetcli only in the AUR), DLNA refused until the system is updated (D10) | all pass, identical |
+| 2026-12-08 | Ubuntu 24.04 | v0.2.0 from GitHub with the one-command installer; then a build with the cancel fix: uninstall cancelled (service running again, UI answers), uninstall confirmed | identical to the snapshot taken before the first feature test |
 
 e2e-install checks: install answers on :8421; web interface and CSP header served; API refuses
 without sign-in, with a wrong password and for non-admins; PAM sign-in of a real account in
@@ -181,6 +182,9 @@ intact on the pool.
   and which would weaken the check for every account.
 - Lab: Arch mounts its EFI partition on demand (`/efi` automount, 2-minute idle timeout); the
   snapshot lists an automount point once, mounted or not.
+- `haznedar uninstall` stopped the service before asking for confirmation, and an answer of
+  "no" left it stopped (found trying v0.2.0 on Ubuntu 24.04). A cancelled uninstall now starts
+  the service again.
 
 ## Decisions
 

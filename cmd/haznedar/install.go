@@ -87,22 +87,29 @@ func install(ctx context.Context, stateDir string) error {
 	return nil
 }
 
-// stopDaemon stops the running service so that this process can take the state lock.
-func stopDaemon(ctx context.Context) {
+// stopDaemon stops the running service so that this process can take the state lock. It
+// reports whether the service was running.
+func stopDaemon(ctx context.Context) bool {
 	if _, err := os.Stat(SocketPath); err != nil {
-		return // not running
+		return false // not running
 	}
-	for _, argv := range [][]string{{"systemctl", "stop", app.ServiceName}, {"rc-service", app.ServiceName, "stop"}} {
-		if _, err := exec.LookPath(argv[0]); err == nil {
-			_ = exec.CommandContext(ctx, argv[0], argv[1:]...).Run()
-			break
-		}
-	}
+	serviceCtl(ctx, "stop")
 	for i := 0; i < 150; i++ {
 		if _, err := os.Stat(SocketPath); err != nil {
-			return
+			break
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+	return true
+}
+
+// serviceCtl starts or stops the service with systemd or OpenRC, whichever the system has.
+func serviceCtl(ctx context.Context, action string) {
+	for _, argv := range [][]string{{"systemctl", action, app.ServiceName}, {"rc-service", app.ServiceName, action}} {
+		if _, err := exec.LookPath(argv[0]); err == nil {
+			_ = exec.CommandContext(ctx, argv[0], argv[1:]...).Run()
+			return
+		}
 	}
 }
 

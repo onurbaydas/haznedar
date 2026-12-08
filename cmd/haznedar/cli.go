@@ -24,7 +24,15 @@ func cli(ctx context.Context, stateDir, cmd string, args []string) error {
 		return errors.New("run as root (sudo haznedar " + cmd + ")")
 	}
 	if cmd == "uninstall" {
-		stopDaemon(ctx) // the daemon is part of what is removed; this process does the work
+		// The daemon is part of what is removed; this process does the work. If the uninstall
+		// is cancelled before anything was undone, the service is started again.
+		if stopDaemon(ctx) {
+			defer func() {
+				if _, err := os.Stat(stateDir); err == nil && uninstallCancelled {
+					serviceCtl(context.WithoutCancel(ctx), "start")
+				}
+			}()
+		}
 	}
 	lock, err := app.Lock(stateDir)
 	if errors.Is(err, app.ErrLocked) {
@@ -200,6 +208,10 @@ func readPassword() (string, error) {
 	return strings.TrimRight(l, "\r\n"), nil
 }
 
+// uninstallCancelled is set when the user said no: nothing was undone, so the service that was
+// stopped for the uninstall is started again.
+var uninstallCancelled bool
+
 func uninstall(ctx context.Context, a *app.App, stateDir string, yes bool) error {
 	recs := a.Engine.Ledger.Records(nil)
 	fmt.Printf("Haznedar will undo %d recorded changes. Pools, shares' files, users' data and encryption keys stay.\n", len(recs))
@@ -208,6 +220,7 @@ func uninstall(ctx context.Context, a *app.App, stateDir string, yes bool) error
 		var ans string
 		fmt.Scanln(&ans)
 		if !strings.EqualFold(strings.TrimSpace(ans), "y") {
+			uninstallCancelled = true
 			return errors.New("cancelled")
 		}
 	}
