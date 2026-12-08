@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, list, when, errorText } from '../api'
+  import { api, list, when, errorText, serverHostPort } from '../api'
   import { t } from '../i18n.svelte'
 
   let v = $state<any>(null), error = $state(''), saved = $state(''), busy = $state(false)
@@ -134,7 +134,7 @@
     scheme: https
     tls_config: { insecure_skip_verify: true }  # self-signed certificate
     authorization: { credentials: <API token> }
-    static_configs: [{ targets: ['${location.host}'] }]`}</pre>
+    static_configs: [{ targets: ['${serverHostPort}'] }]`}</pre>
       <p class="muted small">{metricsURL}</p>
     </section>
 

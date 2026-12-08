@@ -52,3 +52,7 @@ export function when(s: string | undefined): string {
   const d = new Date(s)
   return d.toLocaleString()
 }
+
+// The server's name as clients reach it: the address in the browser (the demo shows a made-up one).
+export const serverHost = __DEMO__ ? 'family-nas.local' : location.hostname
+export const serverHostPort = __DEMO__ ? 'family-nas.local:8421' : location.host

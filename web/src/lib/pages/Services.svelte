@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, list, bytes, errorText } from '../api'
+  import { api, list, bytes, errorText, serverHost } from '../api'
   import { t } from '../i18n.svelte'
   import { follow } from '../jobs.svelte'
   import Dialog from '../components/Dialog.svelte'
@@ -25,7 +25,7 @@
     s3: 'An S3-compatible endpoint (Versity Gateway): the folders of one share become buckets, for backup software and apps that speak S3.',
     directory: 'Join an Active Directory domain or an LDAP directory, so its users and groups can use the shares.',
   }
-  const host = location.hostname
+  const host = serverHost
 
   function open(s: any) {
     const st = structuredClone($state.snapshot(s.settings)) || {}

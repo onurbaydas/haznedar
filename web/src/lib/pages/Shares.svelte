@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, list, bytes, errorText } from '../api'
+  import { api, list, bytes, errorText, serverHost } from '../api'
   import { t } from '../i18n.svelte'
   import { follow } from '../jobs.svelte'
   import Dialog from '../components/Dialog.svelte'
@@ -28,7 +28,7 @@
     if (s.smb?.guest) parts.push(t('guests') + ` (${s.smb.guest})`)
     return parts.join(', ') || t('nobody yet')
   }
-  const host = location.hostname
+  const host = serverHost
 </script>
 
 <div class="page">
