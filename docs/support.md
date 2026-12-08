@@ -73,3 +73,17 @@ kernel can even be newer than the newest OpenZFS supports). Sources:
 [OpenZFS: Debian](https://openzfs.github.io/openzfs-docs/Getting%20Started/Debian/),
 [OpenZFS: RHEL-based](https://openzfs.github.io/openzfs-docs/Getting%20Started/RHEL-based%20distro/),
 [OpenZFS: Fedora](https://openzfs.github.io/openzfs-docs/Getting%20Started/Fedora/).
+
+## Services per system
+
+Tested with `dev/lab/e2e-features.sh` (see [PROGRESS.md](../PROGRESS.md)). Where a service needs
+something the distribution does not ship, Haznedar says so before changing anything.
+
+| | WebDAV, SFTP, FTP/FTPS, S3, backup (restic), cloud sync (rclone), iSCSI, mDNS | Windows discovery (wsdd) | DLNA (minidlna) |
+|---|---|---|---|
+| Ubuntu 24.04, 26.04 | ✓ tested | ✓ (`wsdd-server`) | ✓ tested |
+| Debian 12 | ✓ tested | ✓ (`wsdd`) | ✓ tested |
+| Debian 13 | not yet run | — not packaged ([tracker](https://tracker.debian.org/pkg/wsdd)); Windows finds the server by name or address | not yet run |
+| AlmaLinux 9 / RHEL family | ✓ tested (restic, rclone and minidlna come from EPEL, which Haznedar enables and removes again) | — not packaged | ✓ tested |
+| openSUSE Tumbleweed | ✓ tested; iSCSI volumes need the full `kernel-default` (the minimal `kernel-default-base` lacks `target_core_file` and `target_core_iblock`) | ✓ | ✓ tested |
+| Fedora, Rocky 10, Arch | not yet run | | |

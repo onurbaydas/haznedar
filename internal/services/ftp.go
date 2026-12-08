@@ -2,7 +2,9 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -180,7 +182,7 @@ func ftpPlan(env Env, s any) engine.Plan {
 			if strings.Contains(out, "--> on") {
 				return nil
 			}
-			return tx.Exec(ctx, "SELinux: ftpd_full_access", []string{"setsebool", "-P", "ftpd_full_access", "on"}, []string{"setsebool", "-P", "ftpd_full_access", "off"}, false)
+			return tx.SetBool(ctx, "ftpd_full_access", true)
 		})
 	}
 	p.add("Start the FTP server", svc+"; ports 21/tcp and the passive range", func(ctx context.Context, tx *engine.Tx) error {
@@ -222,6 +224,32 @@ func reloadSSHD(ctx context.Context, tx *engine.Tx, fam platform.Family) error {
 	return nil
 }
 
+// sshdValue reads one keyword from sshd -T output. Older OpenSSH prints keywords in lower case,
+// OpenSSH 10.6 as they are written in sshd_config ("ChrootDirectory").
+func sshdValue(out, key string) string {
+	for _, l := range strings.Split(out, "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(l), " "); ok && strings.EqualFold(k, key) {
+			return strings.TrimSpace(v)
+		}
+	}
+	return "none"
+}
+
+// includesDropIns says whether an sshd_config reads /etc/ssh/sshd_config.d/*.conf.
+func includesDropIns(conf string) bool {
+	for _, l := range strings.Split(conf, "\n") {
+		f := strings.Fields(l)
+		if len(f) >= 2 && strings.EqualFold(f[0], "Include") {
+			for _, x := range f[1:] {
+				if strings.HasPrefix(x, "/etc/ssh/sshd_config.d/") {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func sftpPlan(env Env, s any) engine.Plan {
 	sf := s.(*SFTP)
 	fam := env.Host.OS.Family
@@ -230,11 +258,15 @@ func sftpPlan(env Env, s any) engine.Plan {
 		return tx.NeedPackages(ctx, platform.PkgOpenSSH)
 	})
 	p.add("Lock the SFTP users into the pools", SSHDDropIn, func(ctx context.Context, tx *engine.Tx) error {
+		// openSUSE keeps the vendor file in /usr/etc/ssh and sshd reads it when /etc/ssh has none.
 		main, err := os.ReadFile(tx.Path("/etc/ssh/sshd_config"))
+		if errors.Is(err, fs.ErrNotExist) {
+			main, err = os.ReadFile(tx.Path("/usr/etc/ssh/sshd_config"))
+		}
 		if err != nil {
 			return err
 		}
-		if !strings.Contains(string(main), "sshd_config.d/") {
+		if !includesDropIns(string(main)) {
 			return fmt.Errorf("this system's sshd_config does not include /etc/ssh/sshd_config.d (OpenSSH before 8.2 or an edited file); add \"Include /etc/ssh/sshd_config.d/*.conf\" at its top first")
 		}
 		// ChrootDirectory must be owned by root and writable by nobody else.
@@ -255,12 +287,7 @@ func sftpPlan(env Env, s any) engine.Plan {
 		}
 		probe := func(user string) string {
 			out, _ := tx.Run(ctx, "sshd", "-T", "-C", "user="+user+",host=probe,addr=192.0.2.1")
-			for _, l := range strings.Split(out, "\n") {
-				if v, ok := strings.CutPrefix(l, "chrootdirectory "); ok {
-					return strings.TrimSpace(v)
-				}
-			}
-			return "none"
+			return sshdValue(out, "chrootdirectory")
 		}
 		if got := probe(sf.Users[0]); got != storage.MountRoot {
 			return fmt.Errorf("sshd does not apply the SFTP lock to %s (chroot %q): the drop-in is not read where expected", sf.Users[0], got)

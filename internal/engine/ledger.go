@@ -40,6 +40,7 @@ const (
 	KindService Kind = "service" // a service Haznedar enabled or started (previous state kept)
 	KindPort    Kind = "port"    // a firewall port Haznedar opened
 	KindExec    Kind = "exec"    // a command with an exact inverse command
+	KindBool    Kind = "bool"    // an SELinux boolean switched persistently (sebool.go)
 	KindNeed    Kind = "need"    // "owner needs shared resource X": the reference behind shared records
 )
 

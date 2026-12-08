@@ -117,7 +117,7 @@ func (s *systemdMgr) Enable(ctx context.Context, name string, start bool) error 
 func (s *systemdMgr) Disable(ctx context.Context, name string, stop bool) error {
 	args := []string{"systemctl", "disable"}
 	if stop {
-		args = append(args, "--now")
+		args = append(args, "--now", stopMode)
 	}
 	_, err := sysrun.Run(ctx, s.r, append(args, "--", name)...)
 	return err
@@ -133,8 +133,13 @@ func (s *systemdMgr) Reload(ctx context.Context, name string) error {
 	return err
 }
 
+// stopMode keeps a stop from being canceled by a start that arrives meanwhile: smbd registers
+// with Avahi over D-Bus and starts avahi-daemon again while it is being stopped ("Job for
+// avahi-daemon.service canceled", AlmaLinux 9).
+const stopMode = "--job-mode=replace-irreversibly"
+
 func (s *systemdMgr) Stop(ctx context.Context, name string) error {
-	_, err := sysrun.Run(ctx, s.r, "systemctl", "stop", "--", name)
+	_, err := sysrun.Run(ctx, s.r, "systemctl", "stop", stopMode, "--", name)
 	return err
 }
 

@@ -85,10 +85,10 @@ UD
 	pp=$(V pool-dumpxml "$POOL" | sed -n 's|.*<path>\(.*\)</path>.*|\1|p' | head -n1)
 	virt-install -q --connect "$CONN" --name "hz-$name" --memory 2048 --vcpus 2 --cpu host-passthrough \
 		--osinfo detect=on,require=off --import --graphics none --noautoconsole \
-		--disk "path=$pp/hz-$name.qcow2,bus=virtio" \
-		--disk "path=$pp/hz-$name-vdb.qcow2,bus=virtio,serial=HZLAB-$name-B" \
-		--disk "path=$pp/hz-$name-vdc.qcow2,bus=virtio,serial=HZLAB-$name-C" \
-		--disk "path=$pp/hz-$name-vdd.qcow2,bus=virtio,serial=HZLAB-$name-D" \
+		--disk "path=$pp/hz-$name.qcow2,bus=virtio,discard=unmap" \
+		--disk "path=$pp/hz-$name-vdb.qcow2,bus=virtio,discard=unmap,serial=HZLAB-$name-B" \
+		--disk "path=$pp/hz-$name-vdc.qcow2,bus=virtio,discard=unmap,serial=HZLAB-$name-C" \
+		--disk "path=$pp/hz-$name-vdd.qcow2,bus=virtio,discard=unmap,serial=HZLAB-$name-D" \
 		--disk "path=$pp/hz-$name-seed.iso,device=cdrom" \
 		--network network=default,model=virtio
 	echo -n "waiting for hz-$name"

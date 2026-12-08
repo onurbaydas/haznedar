@@ -148,9 +148,12 @@ User            used    soft    hard  grace    used  soft  hard  grace
 root      --      20       0       0              2     0     0
 alice     +-  102400       0  102400  none       10     0     0
 #1005     --       4       0    2048              1     0     0
+bob       --       0       0       0              0     0     0
+carol     --       0       0    1024              0     0     0
+dave      --       8       0       0              1     0     0
 `
 	q := parseRepquota("user", rq)
-	if len(q) != 2 || q[0].Name != "alice" || q[0].Limit != 102400*1024 || q[0].Used != 102400*1024 || q[1].Name != "1005" {
+	if len(q) != 4 || q[0].Name != "alice" || q[0].Limit != 102400*1024 || q[0].Used != 102400*1024 || q[1].Name != "1005" || q[2].Name != "carol" || q[3].Name != "dave" {
 		t.Fatalf("%+v", q)
 	}
 }

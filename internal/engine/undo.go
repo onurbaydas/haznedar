@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/onurbaydas/haznedar/internal/atomicfile"
 	"github.com/onurbaydas/haznedar/internal/sysrun"
@@ -32,6 +33,13 @@ func (e *Engine) undo(ctx context.Context, r Record, rollback bool) error {
 			return nil
 		}
 		return &KeptError{Reason: d.Path + " is not empty and was kept"}
+	case KindBool:
+		d, err := decode[boolData](r)
+		if err != nil {
+			return err
+		}
+		e.boolRestore(ctx, d.Changes)
+		return nil
 	case KindPkg:
 		d, err := decode[pkgData](r)
 		if err != nil {
@@ -46,14 +54,26 @@ func (e *Engine) undo(ctx context.Context, r Record, rollback bool) error {
 		sm := e.Host.Services
 		now, _ := sm.State(ctx, d.Name)
 		if !now.Exists {
+			// Its package is gone already: what its start-up scripts changed is still put back.
+			e.etcRestore(ctx, d.Etc, false, nil)
+			e.boolRestore(ctx, d.Bools)
 			return nil
 		}
+		if !d.Before.Active {
+			// Sockets that came up with it go first: while avahi-daemon.socket listens, a
+			// lookup starts the daemon again and systemd cancels the stop ("Job canceled").
+			for _, u := range d.Pulled {
+				if strings.HasSuffix(u, ".socket") {
+					_ = sm.Stop(ctx, u)
+				}
+			}
+		}
 		if !d.Before.Enabled && now.Enabled {
-			if err := sm.Disable(ctx, d.Name, !d.Before.Active); err != nil {
+			if err := retryCanceled(func() error { return sm.Disable(ctx, d.Name, !d.Before.Active) }); err != nil {
 				return err
 			}
 		} else if !d.Before.Active && now.Active {
-			if err := sm.Stop(ctx, d.Name); err != nil {
+			if err := retryCanceled(func() error { return sm.Stop(ctx, d.Name) }); err != nil {
 				return err
 			}
 		}
@@ -62,7 +82,8 @@ func (e *Engine) undo(ctx context.Context, r Record, rollback bool) error {
 				_ = sm.Stop(ctx, u)
 			}
 		}
-		e.etcRestore(ctx, d.Etc, false)
+		e.etcRestore(ctx, d.Etc, false, nil)
+		e.boolRestore(ctx, d.Bools)
 		return nil
 	case KindPort:
 		d, err := decode[portData](r)
@@ -219,7 +240,11 @@ func (e *Engine) undoPkg(ctx context.Context, d pkgData) error {
 			present = append(present, n)
 		}
 	}
+	var preRemove map[string]string
 	if len(present) > 0 {
+		if len(d.Etc) > 0 {
+			preRemove = e.etcScan()
+		}
 		if err := pm.CanRemove(ctx, present); err != nil {
 			return &KeptError{Reason: fmt.Sprintf("packages %s were kept: %v", strings.Join(present, " "), err)}
 		}
@@ -228,7 +253,8 @@ func (e *Engine) undoPkg(ctx context.Context, d pkgData) error {
 		}
 		_ = e.Host.Services.StopOrphans(ctx)
 	}
-	e.etcRestore(ctx, d.Etc, d.SEModules != "" && e.selinuxModules(ctx) == d.SEModules)
+	e.etcRestore(ctx, d.Etc, d.SEModules != "" && e.selinuxModules(ctx) == d.SEModules, preRemove)
+	e.boolRestore(ctx, d.Bools)
 	// System accounts the packages created, newest first. Removal fails harmlessly for an
 	// account a running process still uses; it then stays.
 	for i := len(d.Users) - 1; i >= 0; i-- {
@@ -242,4 +268,17 @@ func (e *Engine) undoPkg(ctx context.Context, d pkgData) error {
 		}
 	}
 	return nil
+}
+
+// retryCanceled runs a stop again when systemd canceled it because something started the unit
+// at the same moment (socket or D-Bus activation).
+func retryCanceled(f func() error) error {
+	var err error
+	for i := 0; i < 3; i++ {
+		if err = f(); err == nil || !strings.Contains(err.Error(), "canceled") {
+			return err
+		}
+		time.Sleep(time.Second)
+	}
+	return err
 }

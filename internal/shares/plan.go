@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/onurbaydas/haznedar/internal/engine"
+	"github.com/onurbaydas/haznedar/internal/fsacl"
 	"github.com/onurbaydas/haznedar/internal/platform"
 	"github.com/onurbaydas/haznedar/internal/snapshots"
 	"github.com/onurbaydas/haznedar/internal/storage"
@@ -163,7 +164,7 @@ func applyACL(ctx context.Context, tx *engine.Tx, s *Share, old *Share) error {
 			}
 		}
 		if len(drop) > 0 {
-			if _, err := tx.Run(ctx, "setfacl", "-R", "-x", strings.Join(drop, ","), s.Path); err != nil {
+			if _, err := tx.Run(ctx, fsacl.Tree(s.Path, "-x", strings.Join(drop, ","))...); err != nil {
 				return err
 			}
 		}
@@ -178,7 +179,7 @@ func applyACL(ctx context.Context, tx *engine.Tx, s *Share, old *Share) error {
 	}
 	args := []string{"setfacl", "-m", spec, s.Path}
 	if old != nil {
-		args = []string{"setfacl", "-R", "-m", spec, s.Path}
+		args = fsacl.Tree(s.Path, "-m", spec)
 	}
 	_, err := tx.Run(ctx, args...)
 	return err

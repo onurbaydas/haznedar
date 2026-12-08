@@ -187,6 +187,15 @@ func MDDevice(p Pool) string {
 	return "/dev/md/" + p.Name
 }
 
+// MDNode is the array's kernel device (/dev/md127). Manage commands (mdadm DEV --add …) take
+// it as the array's name, and mdadm refuses names as long as /dev/disk/by-id/md-uuid-….
+func MDNode(p Pool) string {
+	if d, err := filepath.EvalSymlinks(MDDevice(p)); err == nil {
+		return d
+	}
+	return MDDevice(p)
+}
+
 func mdStatus(ctx context.Context, r sysrun.Runner, s *PoolStatus) {
 	dev, err := filepath.EvalSymlinks(MDDevice(s.Pool))
 	if err != nil {

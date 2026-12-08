@@ -406,7 +406,7 @@ func ChangePlan(p Pool, st PoolStatus, c DiskChange, out *Pool) engine.Plan {
 			return nil
 		})
 	case TypeMD:
-		md := MDDevice(p)
+		md := MDNode(p)
 		add(changeTitle(p, c), mdChangeDetail(p, c), func(ctx context.Context, tx *engine.Tx) error {
 			switch c.Action {
 			case ChangeAdd:
@@ -454,6 +454,9 @@ func ChangePlan(p Pool, st PoolStatus, c DiskChange, out *Pool) engine.Plan {
 				if err := run(ctx, tx, "mdadm", md, "--remove", member); err != nil {
 					return err
 				}
+				// The disk is out of the array: its md label would otherwise make the system try to
+				// assemble it again at boot, and keep it from being used for a new pool.
+				_ = run(ctx, tx, "mdadm", "--zero-superblock", member)
 				out.Disks = removeDisk(out.Disks, member)
 				removeRole(out.Roles, member)
 				return nil

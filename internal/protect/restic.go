@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -221,7 +222,56 @@ func (x Restic) Restore(ctx context.Context, id, src, target string, log *Log) e
 	if _, err := os.Stat(target); err == nil {
 		return fmt.Errorf("%s exists; restore into a new folder", target)
 	}
-	// id:path restores the folder's content, not the whole path leading to it.
-	_, err := x.run(ctx, log, "restore", id+":"+src, "--target", target)
-	return err
+	if x.subpathRestore(ctx) {
+		// id:path restores the folder's content, not the whole path leading to it.
+		_, err := x.run(ctx, log, "restore", id+":"+src, "--target", target)
+		return err
+	}
+	// restic before 0.16 (Debian 12 has 0.14) always restores the
+	// whole path: restore into a staging folder next to the target, move the folder itself
+	// into place, then remove the empty folders that led to it. Only empty folders are removed.
+	stage := target + ".partial"
+	if _, err := os.Stat(stage); err == nil {
+		return fmt.Errorf("%s exists; remove it or restore again later", stage)
+	}
+	if _, err := x.run(ctx, log, "restore", id, "--include", src, "--target", stage); err != nil {
+		return err
+	}
+	if err := os.Rename(filepath.Join(stage, src), target); err != nil {
+		return fmt.Errorf("the backup was restored to %s, but could not be moved into place: %w", filepath.Join(stage, src), err)
+	}
+	for d := filepath.Dir(filepath.Join(stage, src)); len(d) >= len(stage); d = filepath.Dir(d) {
+		if os.Remove(d) != nil {
+			break
+		}
+	}
+	return nil
+}
+
+// subpathRestore says whether restic understands "restore id:path": restic 0.16.0 and later
+// (github.com/restic/restic/releases/tag/v0.16.0, enhancement #3871).
+func (x Restic) subpathRestore(ctx context.Context) bool {
+	out, err := exec.CommandContext(ctx, "restic", "version").Output()
+	if err != nil {
+		return true
+	}
+	return resticAtLeast(string(out), 0, 16)
+}
+
+// resticAtLeast reads "restic 0.16.4 compiled with go1.22 on linux/amd64".
+func resticAtLeast(version string, major, minor int) bool {
+	f := strings.Fields(version)
+	if len(f) < 2 {
+		return true
+	}
+	p := strings.SplitN(f[1], ".", 3)
+	if len(p) < 2 {
+		return true
+	}
+	ma, err1 := strconv.Atoi(p[0])
+	mi, err2 := strconv.Atoi(p[1])
+	if err1 != nil || err2 != nil {
+		return true
+	}
+	return ma > major || (ma == major && mi >= minor)
 }

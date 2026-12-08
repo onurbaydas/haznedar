@@ -20,14 +20,14 @@ implemented and passed on real VMs ([support](support.md), [progress](../PROGRES
 | Users | share users and groups, SMB passwords |
 | Monitoring | open problems for pools and disks; e-mail, ntfy, Gotify, Slack/Mattermost/Rocket.Chat, Discord and JSON alerts with reminders and resolutions; scheduled SMART self-tests and scrubs (leaving the system's own schedules alone); Prometheus metrics |
 | Interface | web UI (English, Turkish; light and dark), CLI, REST API with tokens; PAM sign-in, TOTP, CSRF protection |
-| Pool changes | ZFS: hot spares, extending a mirror, detaching a mirror disk (the disk is left blank) |
-| Quotas | per-user and per-group limits per share on ZFS |
-| Replication | ZFS send/receive to another pool, full then incremental, retention at the target |
+| Pool changes | ZFS: hot spares, extending a mirror, detaching a mirror disk; Btrfs: adding a device (balance) and removing one; mdadm: hot spares in and out (removed disks are left blank) |
+| Quotas | per-user and per-group limits per share on ZFS, per pool on XFS |
+| Replication | ZFS send/receive and Btrfs send/receive, full then incremental, retention at the target |
 | Backup | restic (local repository tested), schedules, retention, restore into a new folder of the share |
 | Cloud sync | rclone copy and mirror to S3-compatible storage (tested against Haznedar's own S3), bandwidth limit |
 | File protocols | WebDAV (built in, runs as the signed-in user), SFTP-only accounts (chroot), FTP/FTPS (vsftpd) |
 | Object storage | S3 (Versity Gateway, pinned and checksum-checked): a share's folders become buckets |
-| Block storage | iSCSI (LIO/targetcli) on ZFS volumes with initiator ACLs; connected sessions shown |
+| Block storage | iSCSI (LIO/targetcli) on ZFS volumes and on files in Btrfs/XFS pools, with initiator ACLs; connected sessions shown |
 | Discovery | wsdd for Windows, Avahi (SMB, device icon, Time Machine) for macOS and Linux |
 | Media | DLNA (MiniDLNA) with read-only access to chosen shares |
 | Operations | settings export/import (secrets optional), audit log of sign-ins and every change (CSV export) |
@@ -36,8 +36,8 @@ implemented and passed on real VMs ([support](support.md), [progress](../PROGRES
 
 | Area | Plan |
 |---|---|
-| Tested everywhere | the features from "Pool changes" on were tested end to end on Ubuntu 24.04 (`dev/lab/e2e-features.sh`) and in part on AlmaLinux 9 with SELinux (WebDAV, FTPS, SFTP, mDNS); the rest of the support matrix follows |
-| Written, not yet run on a VM | mdadm grow/spare/replace, Btrfs and LVM disk changes, growing file systems; adopting existing pools; ext4/XFS quotas; replication to another server over SSH and Btrfs replication; restic and rclone with remote back ends other than S3; iSCSI on LVM thin volumes and files, CHAP |
+| Tested everywhere | the features from "Pool changes" on pass end to end (`dev/lab/e2e-features.sh`) on Ubuntu 24.04 and 26.04, Debian 12, openSUSE Tumbleweed and AlmaLinux 9; Debian 13, Fedora, Rocky 10 and Arch follow |
+| Written, not yet run on a VM | mdadm grow and replace, Btrfs replace and profile conversion, LVM disk changes, growing file systems; adopting existing pools; ext4 quotas; replication to another server over SSH; restic and rclone with remote back ends other than S3; iSCSI on LVM thin volumes, CHAP |
 | Directory and UPS on real infrastructure | AD join and LDAP are written and their configuration is checked, but they have not been run against a real domain controller; NUT was not run against a UPS (no hardware in the lab) |
 | Project quotas | ext4/XFS project quotas, so a share on such a pool gets a hard size limit |
 | More languages | German next; the interface takes a language file per language |

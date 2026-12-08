@@ -165,7 +165,7 @@ type Run struct {
 var idRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 var hostRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.:-]{0,252})$`)
 var userRE = regexp.MustCompile(`^[a-z_][a-z0-9_.-]{0,31}$`)
-var datasetRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,250}$`)
+var datasetRE = regexp.MustCompile(`^[A-Za-z0-9/][A-Za-z0-9_.:/-]{0,250}$`) // a dataset, or a folder for Btrfs
 
 // Validate checks a task (secrets may be empty when they are kept from before).
 func (t *Task) Validate() error {

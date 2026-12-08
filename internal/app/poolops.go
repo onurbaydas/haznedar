@@ -177,7 +177,7 @@ func (a *App) tidyPools(ctx context.Context, live []storage.PoolStatus) {
 			for _, m := range st.Members {
 				if m.State == "faulted" && p.Replacing != nil {
 					if _, ok := p.Replacing[m.Path]; ok || p.Replacing[byKernel[filepath.Base(m.Path)]] != "" {
-						if _, err := sysrun.Run(ctx, a.Host.Runner, "mdadm", storage.MDDevice(p), "--remove", m.Path); err == nil {
+						if _, err := sysrun.Run(ctx, a.Host.Runner, "mdadm", storage.MDNode(p), "--remove", m.Path); err == nil {
 							a.Log.Info("replaced disk left the array", "pool", p.Name, "disk", m.Path)
 						}
 					}

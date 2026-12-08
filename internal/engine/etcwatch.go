@@ -38,7 +38,7 @@ func (e *Engine) etcScan() map[string]string {
 	for _, dir := range stores {
 		ents, _ := os.ReadDir(dir)
 		for _, d := range ents {
-			if !d.Type().IsRegular() {
+			if !d.Type().IsRegular() || d.Name() == "booleans.local" {
 				continue
 			}
 			if b, err := os.ReadFile(filepath.Join(dir, d.Name())); err == nil {
@@ -84,7 +84,8 @@ func skipEtc(p string) bool {
 		// databases below are theirs.
 		return true
 	}
-	return strings.HasSuffix(p, "-") || strings.HasPrefix(p, "/etc/apt/") || strings.HasPrefix(p, "/etc/pacman.d/gnupg") ||
+	// booleans.local is tracked per boolean (sebool.go).
+	return isBooleansLocal(p) || strings.HasSuffix(p, "-") || strings.HasPrefix(p, "/etc/apt/") || strings.HasPrefix(p, "/etc/pacman.d/gnupg") ||
 		strings.HasPrefix(p, "/etc/ssl/certs/") || strings.HasPrefix(p, "/etc/ca-certificates/") || strings.HasPrefix(p, "/etc/pki/ca-trust/extracted/")
 }
 
@@ -129,17 +130,34 @@ func (e *Engine) etcContents(scan map[string]string) map[string][]byte {
 // etcRestore undoes script changes after the packages are gone. A file is only touched when
 // it is still exactly as the install left it.
 //
+// preRemove, when given, is the scan taken right before the packages were removed: a file
+// that was still as the install left it then, and that the removal scripts changed (openSUSE's
+// nss-mdns creates /etc/nsswitch.conf when installed and edits it again when removed), is
+// Haznedar's to put back as well.
+//
 // The one exception is SELinux's compiled policy: removing a package's policy module rebuilds
 // it, and the rebuilt files differ byte for byte from the originals even though the module set
 // is the same again. With policySame (the installed module set equals the one before the
 // install), the compiled files are put back to their original bytes too: they are equivalent,
 // and the system is then exactly as it was.
-func (e *Engine) etcRestore(ctx context.Context, changes []etcChange, policySame bool) {
+func (e *Engine) etcRestore(ctx context.Context, changes []etcChange, policySame bool, preRemove map[string]string) {
 	now := e.etcScan()
 	policy := false
 	for _, c := range changes {
 		cur, present := now[c.Path]
-		if present && cur != c.After && !(policySame && selinuxCompiled(c.Path)) {
+		if !c.Existed && !present {
+			// rpm keeps a config file that was changed after it was installed (here: by the
+			// scripts of other packages of the same install) as FILE.rpmsave when its package
+			// is removed. It did not exist before the install, so the copy goes too, if it is
+			// exactly what the install left.
+			// The package's own removal scripts may edit it first (xml-common takes its
+			// entries out of /etc/xml/catalog): as it was right before the removal counts.
+			if h, ok := now[c.Path+".rpmsave"]; ok && (h == c.After || preRemove[c.Path] == c.After) {
+				_ = os.Remove(e.path(c.Path + ".rpmsave"))
+			}
+			continue
+		}
+		if present && cur != c.After && preRemove[c.Path] != c.After && !(policySame && selinuxCompiled(c.Path)) {
 			continue // changed again since: the admin's or another package's
 		}
 		real := e.path(c.Path)

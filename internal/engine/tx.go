@@ -355,9 +355,11 @@ type pkgData struct {
 	// Etc lists what the install scripts changed in /etc (etcwatch.go).
 	Etc []etcChange `json:"etc,omitempty"`
 	// SEModules fingerprints the SELinux policy modules before the install (etcRestore).
-	SEModules string   `json:"seModules,omitempty"`
-	Names     []string `json:"names"`            // every package the install added, dependencies included
-	Before    []string `json:"before,omitempty"` // while pending: the requested names, for crash recovery
+	SEModules string `json:"seModules,omitempty"`
+	// Bools: SELinux booleans the install scripts switched (sebool.go).
+	Bools  []boolChange `json:"bools,omitempty"`
+	Names  []string     `json:"names"`            // every package the install added, dependencies included
+	Before []string     `json:"before,omitempty"` // while pending: the requested names, for crash recovery
 }
 
 // NeedPackages makes sure the logical packages are installed. A package that was already
@@ -423,6 +425,7 @@ func (t *Tx) installPkg(ctx context.Context, key, logical string, names []string
 	}
 	usersBefore, groupsBefore := accountNames(t.Path("/etc/passwd")), accountNames(t.Path("/etc/group"))
 	modules := t.e.selinuxModules(ctx)
+	boolsBefore := t.e.seBools(ctx)
 	etcBefore := t.e.etcScan()
 	etcOld := t.e.etcContents(etcBefore)
 	rec, err := t.record(Record{Kind: KindPkg, Owner: "shared:" + key, Key: key, Title: "install " + strings.Join(missing, " "),
@@ -441,7 +444,8 @@ func (t *Tx) installPkg(ctx context.Context, key, logical string, names []string
 	rec.Data = encode(pkgData{Logical: logical, Names: added,
 		Users:  platform.Diff(usersBefore, accountNames(t.Path("/etc/passwd"))),
 		Groups: platform.Diff(groupsBefore, accountNames(t.Path("/etc/group"))),
-		Etc:    t.e.etcDiff(etcBefore, t.e.etcScan(), etcOld), SEModules: modules})
+		Etc:    t.e.etcDiff(etcBefore, t.e.etcScan(), etcOld), SEModules: modules,
+		Bools: boolDiff(boolsBefore, t.e.seBools(ctx))})
 	rec.Title = "install " + strings.Join(missing, " ")
 	if len(added) > len(missing) {
 		rec.Title += fmt.Sprintf(" (+%d dependencies)", len(added)-len(missing))
@@ -473,6 +477,9 @@ type serviceData struct {
 	// Etc: what the service's start-up scripts changed in /etc (openSUSE's smb.service sets
 	// SELinux booleans and writes /etc/samba/selinux-shares when it starts).
 	Etc []etcChange `json:"etc,omitempty"`
+	// Bools: SELinux booleans its start-up scripts switched (openSUSE's smb.service turns on
+	// samba_enable_home_dirs).
+	Bools []boolChange `json:"bools,omitempty"`
 }
 
 // NeedService makes sure service name is enabled and running. Its state before is recorded
@@ -499,6 +506,7 @@ func (t *Tx) NeedService(ctx context.Context, name string) error {
 			return err
 		}
 		before, _ := sm.Active(ctx)
+		boolsBefore := t.e.seBools(ctx)
 		etcBefore := t.e.etcScan()
 		etcOld := t.e.etcContents(etcBefore)
 		if err := sm.Enable(ctx, name, true); err != nil {
@@ -506,7 +514,7 @@ func (t *Tx) NeedService(ctx context.Context, name string) error {
 		}
 		if !st.Active {
 			after, _ := sm.Active(ctx)
-			d := serviceData{Name: name, Before: st, Etc: t.e.etcDiff(etcBefore, t.e.etcScan(), etcOld)}
+			d := serviceData{Name: name, Before: st, Etc: t.e.etcDiff(etcBefore, t.e.etcScan(), etcOld), Bools: boolDiff(boolsBefore, t.e.seBools(ctx))}
 			for u := range after {
 				if !before[u] && u != name && u != name+".service" {
 					d.Pulled = append(d.Pulled, u)
@@ -649,6 +657,14 @@ func (t *Tx) ExecUndoMany(ctx context.Context, title string, do []string, undo [
 		return err
 	}
 	return t.done(rec)
+}
+
+// OnFailure records a command that runs only if this transaction fails and is rolled back,
+// such as mounting again what a step unmounted for a moment; it is dropped when the
+// transaction succeeds.
+func (t *Tx) OnFailure(title string, undo []string) error {
+	_, err := t.record(Record{Kind: KindExec, Title: title, Data: encode(execData{Undo: undo}), RollbackOnly: true})
+	return err
 }
 
 // Undoable records an action that has an inverse without running anything now; use it when

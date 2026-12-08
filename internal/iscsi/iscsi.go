@@ -158,6 +158,9 @@ func CreatePlan(h *platform.Host, stateDir, host string, p storage.Pool, v *Volu
 		if err := tx.Snapshot(save); err != nil {
 			return err
 		}
+		if err := kernelModule(ctx, tx, "target_core_"+map[string]string{"block": "iblock", "fileio": "file"}[v.Backstore]); err != nil {
+			return err
+		}
 		bs := "/backstores/" + v.Backstore
 		create := tcli(stateDir, bs, "create", "name="+v.Name, "dev="+v.Device)
 		if v.Backstore == "fileio" {
@@ -345,4 +348,17 @@ func parseSessions(out, iqn string) []Session {
 	}
 	flush()
 	return ss
+}
+
+// kernelModule makes sure the kernel can store volumes of this kind. Minimal kernels leave the
+// module out: openSUSE's kernel-default-base has target_core_mod but not target_core_file or
+// target_core_iblock, and targetcli then only says "Invalid argument".
+func kernelModule(ctx context.Context, tx *engine.Tx, name string) error {
+	if _, err := os.Stat(tx.Path("/sys/module/" + name)); err == nil {
+		return nil
+	}
+	if _, err := tx.Run(ctx, "modprobe", name); err != nil {
+		return fmt.Errorf("this kernel has no %s module, which iSCSI volumes need. On openSUSE the small kernel-default-base package leaves it out: install kernel-default and restart the computer", name)
+	}
+	return nil
 }

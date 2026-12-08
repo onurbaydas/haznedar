@@ -102,7 +102,8 @@ func FSQuotas(ctx context.Context, r sysrun.Runner, mnt string) ([]Quota, error)
 		}
 		// -n: numeric ids are resolved below; -p: grace as seconds; -O csv is not in every
 		// version, so the classic table is read: name, flags, used, soft, hard (KiB) …
-		s, err := sysrun.Run(ctx, r, "repquota", flag, mnt)
+		// -v: without it repquota leaves out everyone who uses nothing yet, even with a limit.
+		s, err := sysrun.Run(ctx, r, "repquota", "-v", flag, mnt)
 		if err != nil {
 			return nil, err
 		}
@@ -129,8 +130,8 @@ func parseRepquota(kind, s string) []Quota {
 		used, _ := strconv.ParseInt(f[2], 10, 64)
 		hard, _ := strconv.ParseInt(f[4], 10, 64)
 		name := strings.TrimPrefix(f[0], "#")
-		if name == "root" && hard == 0 {
-			continue
+		if hard == 0 && (used == 0 || name == "root") {
+			continue // no limit: only worth showing for someone who uses space
 		}
 		out = append(out, Quota{Kind: kind, Name: name, Used: used * 1024, Limit: hard * 1024})
 	}
@@ -166,7 +167,7 @@ func EnableQuotaPlan(h *platform.Host, p Pool, out *Pool) engine.Plan {
 		if err := tx.Host().Services.Stop(ctx, unit); err != nil {
 			return fmt.Errorf("the pool is in use and cannot be unmounted now (%v); close open files and try again", err)
 		}
-		if err := tx.Undoable("mount pool "+p.Name+" again", []string{"systemctl", "start", unit}, false); err != nil {
+		if err := tx.OnFailure("mount pool "+p.Name+" again", []string{"systemctl", "start", unit}); err != nil {
 			return err
 		}
 		if _, err := tx.Run(ctx, "findmnt", "-n", p.Mountpoint); err == nil {

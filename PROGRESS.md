@@ -22,7 +22,7 @@ real (virtual) machine; the test that proves it is named next to it.
 | Monitoring: open problems, e-mail/ntfy/Gotify/Slack/Discord/JSON alerts with reminders and resolutions, scheduled SMART self-tests and scrubs (system schedules detected), Prometheus metrics | done | `go test ./internal/monitor`; `dev/lab/e2e-monitor.sh` |
 | Brand: logo, colours (smoke + green, WCAG AA contrast checked) | done | `docs/brand/` |
 | Documentation (install, usage, support matrix, architecture, features, security policy, contributing) | done | `docs/` |
-| Pool disk changes, adopt, quotas, replication, backup, cloud sync, WebDAV, SFTP, FTP/FTPS, S3, iSCSI, discovery, DLNA, settings export/import, audit log; web pages for all of them | done on Ubuntu 24.04 (ZFS), in part on AlmaLinux 9; what is not yet run on a VM is listed in `docs/features.md` | `dev/lab/e2e-features.sh` |
+| Pool disk changes, adopt, quotas, replication, backup, cloud sync, WebDAV, SFTP, FTP/FTPS, S3, iSCSI, discovery, DLNA, settings export/import, audit log; web pages for all of them | done on Ubuntu 24.04 and 26.04 (ZFS), Debian 12 and openSUSE Tumbleweed (Btrfs), AlmaLinux 9 (mdadm + XFS, SELinux); what is not yet run on a VM is listed in `docs/features.md` | `dev/lab/e2e-features.sh <vm> zfs|btrfs|mdraid` |
 | Directory services (AD, LDAP), UPS (NUT) | written; not run against a domain controller or a UPS | — |
 | One-command install (`install.sh` → `haznedar install`, recorded in the ledger), release builds (glibc 2.28) | done; v0.1.0 published | e2e-install; real `curl … | sh` from GitHub on Debian 12 |
 
@@ -45,6 +45,11 @@ real (virtual) machine; the test that proves it is named next to it.
 | 2026-12-08 | Ubuntu 24.04 (ZFS mirror) | e2e-features: hot spare add/remove, 3-way mirror and detach, ZFS user quota, local replication full + incremental, restic backup + restore, WebDAV (owner, wrong password), FTPS (plain refused), SFTP (chroot, no shell, root unaffected), S3 service used by an rclone sync task, mDNS + WS-Discovery, DLNA, iSCSI volume logged in from the VM, settings export without secrets, audit log, uninstall | 25/25, system identical after uninstall |
 | 2026-12-08 | AlmaLinux 9 (SELinux enforcing, mdadm RAID 1 + XFS) | WebDAV upload, FTPS, SFTP upload, mDNS; uninstall | all work; uninstall identical after the fixes below |
 | 2026-12-08 | Ubuntu 24.04 (Btrfs raid1) | FTPS for a share user without a home folder; FTP off; uninstall | works, identical |
+| 2026-12-08 | Debian 12 (Btrfs raid1) | e2e-features btrfs: device added (balance) and removed, quota reason shown, btrfs send replication full + incremental, restic 0.14 restore, WebDAV, FTPS, SFTP, S3 + rclone, mDNS + wsdd, DLNA, iSCSI file volume, export, audit, uninstall | all pass, identical |
+| 2026-12-08 | Ubuntu 26.04 (ZFS mirror) | e2e-features zfs (wsdd from `wsdd-server`) | all pass, identical |
+| 2026-12-08 | openSUSE Tumbleweed (Btrfs raid1, SELinux enforcing, OpenSSH 10.6, full `kernel-default`) | e2e-features btrfs | all pass, identical (after the fixes below) |
+| 2026-12-08 | AlmaLinux 9 (mdadm RAID 1 + XFS, SELinux enforcing; restic, rclone, minidlna from EPEL) | e2e-features mdraid xfs: spare added and removed, XFS user quota, everything else as above except replication (needs ZFS or Btrfs) and wsdd (not packaged for RHEL) | all pass, identical (after the fixes below) |
+| 2026-12-08 | Ubuntu 24.04 (ZFS mirror) | e2e-features zfs again with the engine changes below | all pass, identical |
 
 e2e-install checks: install answers on :8421; web interface and CSP header served; API refuses
 without sign-in, with a wrong password and for non-admins; PAM sign-in of a real account in
@@ -131,6 +136,38 @@ intact on the pool.
   test disks were recreated empty and the VMs resumed.
 - The layout text claimed Btrfs raid1 on 3 disks survives 2 failures (that is mdadm/ZFS
   mirroring): the explanation now depends on the pool type (Btrfs raid1 = two copies).
+- Btrfs replication refused every destination folder (the check only allowed ZFS dataset
+  names); absolute folders are accepted now.
+- restic before 0.16 has no `restore ID:folder` (it came in 0.16.0, restic issue #3871; Debian
+  12 has 0.14): older restic restores into a staging folder and the share's folder is moved into
+  place; only the empty folders that led to it are removed.
+- `setfacl -R` went into Btrfs's read-only `.snapshots` (and would follow nothing else, but
+  `find` would follow symbolic links' targets): share-wide ACL changes skip `.snapshots`, `.zfs`
+  and symbolic links, and give files the access entries without the folder-only defaults.
+- mdadm refuses `/dev/disk/by-id/md-uuid-…` as the array name in manage mode ("too long"): it
+  gets the kernel device (`/dev/md127`). A spare taken out of an array has its md label cleared.
+- `repquota` leaves out users who use nothing yet, even with a limit: it runs with `-v`.
+- Turning on ext4/XFS quotas recorded "mount the pool again" as a lasting undo, which later ran
+  while the pool was being destroyed: it is now a rollback-only step (`Tx.OnFailure`).
+- SELinux: `/usr/local/lib` is `lib_t`, so systemd ran the S3 gateway confined as `init_t` and
+  it could not write to the share: the program lives in `/usr/local/sbin` (`bin_t`).
+- AlmaLinux 9's EPEL minidlna package leaves `/var/cache/minidlna` owned by root and minidlna
+  stops at once: the folder is given to minidlna, and back on uninstall.
+- openSUSE keeps `sshd_config` in `/usr/etc/ssh`; OpenSSH 10.6 prints `sshd -T` keywords in
+  their written case (`ChrootDirectory`): both are read now.
+- openSUSE's `kernel-default-base` has no `target_core_file`/`target_core_iblock`: creating an
+  iSCSI volume says so (install `kernel-default`) instead of targetcli's "Invalid argument".
+- smbd registers with Avahi over D-Bus and started avahi-daemon again while it was being
+  stopped ("Job canceled"): stops use `--job-mode=replace-irreversibly`.
+- Package removal scripts change files too: nss-mdns creates `/etc/nsswitch.conf` on openSUSE
+  and edits it again when removed; xml-common takes its entries out of `/etc/xml/catalog` and
+  rpm keeps the file as `catalog.rpmsave`. /etc is also scanned right before a removal: what was
+  still as the install left it is put back even after the removal scripts changed it, and an
+  `.rpmsave` of a file the install created is removed.
+- openSUSE's smb.service turns on `samba_enable_home_dirs` (persistently) when it first starts,
+  and `setsebool -P` rewrites the whole `booleans.local`: SELinux booleans are tracked one by one
+  around every package install and first service start, and switched back with the line they
+  added removed (D21).
 
 ## Decisions
 
@@ -286,6 +323,16 @@ people in with PAM, and runs every request on a locked OS thread whose file-syst
 groups are switched to the signed-in user (setfsuid/setfsgid/setgroups), so the kernel checks the
 share's ACLs. Verified: files are owned by the user, a file the user may not read is refused, a
 user without access to the share gets 403.
+
+### D21 — SELinux booleans are tracked per boolean, not per file
+
+`setsebool -P` rewrites the policy store's `booleans.local` with every persistent boolean, so a
+whole-file backup taken by one change would undo another's. Haznedar reads `getsebool -a` and
+the file's lines before and after each package install, first service start and its own
+switch (`Tx.SetBool`). Undo switches each boolean that is still as it was left back with `-P`
+(so the compiled policy matches), removes the line if there was none, and the file if it did
+not exist and holds no entries. Alternatives: semanage boolean -d (not installed on openSUSE by
+default), keeping a copy of the file (loses an admin's later `setsebool -P`).
 
 ### D20 — FTP users without a home folder get an empty one, not a changed account
 vsftpd refuses a sign-in when it cannot enter the user's home folder, even with `local_root`

@@ -15,6 +15,7 @@ import (
 
 type fakePkgs struct {
 	onInstall func()
+	onRemove  func()
 	set       map[string]bool
 	deps      map[string][]string
 	block     map[string]bool // CanRemove refuses these
@@ -49,6 +50,9 @@ func (f *fakePkgs) CanRemove(_ context.Context, names []string) error {
 	return nil
 }
 func (f *fakePkgs) Remove(_ context.Context, names []string) error {
+	if f.onRemove != nil {
+		f.onRemove()
+	}
 	for _, n := range names {
 		delete(f.set, n)
 	}
@@ -439,5 +443,104 @@ func TestZFSRepoKmod(t *testing.T) {
 	}
 	if _, ok := ZFSRepoKmod("[zfs]\nenabled=1\n"); ok {
 		t.Fatal("a file without zfs-kmod must be refused")
+	}
+}
+
+// An OnFailure command (mount again what a step unmounted for a moment) runs if its own
+// transaction fails, and is gone once the transaction succeeds: removing the owner later must
+// not run it (it once tried to mount a pool that was being destroyed).
+func TestOnFailureOnlyForItsOwnTransaction(t *testing.T) {
+	plan := func(fail bool) Plan {
+		return Plan{Title: "quotas", Owner: "pool:data", Steps: []Step{{Title: "remount", Do: func(ctx context.Context, tx *Tx) error {
+			if err := tx.OnFailure("mount pool data again", []string{"systemctl", "start", "srv-data.mount"}); err != nil {
+				return err
+			}
+			if fail {
+				return errors.New("no")
+			}
+			return nil
+		}}}}
+	}
+	w := newWorld(t)
+	w.e.Apply(context.Background(), plan(true), nil)
+	if !w.run.Called("systemctl start srv-data.mount") {
+		t.Fatal("not run on failure")
+	}
+	w = newWorld(t)
+	if res := w.e.Apply(context.Background(), plan(false), nil); !res.OK {
+		t.Fatal(res)
+	}
+	if n := len(w.e.Ledger.Records(nil)); n != 0 {
+		t.Fatalf("%d records kept after success", n)
+	}
+	w.e.Uninstall(context.Background())
+	if w.run.Called("systemctl start srv-data.mount") {
+		t.Fatal("run after a successful transaction")
+	}
+}
+
+// rpm turns a config file changed by other packages' scripts into FILE.rpmsave when its
+// package goes; when the file did not exist before the install, the copy goes too.
+func TestRpmsaveOfInstalledFileIsRemoved(t *testing.T) {
+	w := newWorld(t)
+	w.pkgs.deps["samba"] = nil
+	w.pkgs.onInstall = func() { w.write(t, "/etc/xml/catalog", "catalog with entries\n") }
+	p := Plan{Title: "p", Owner: "o", Steps: []Step{{Title: "pkg", Do: func(ctx context.Context, tx *Tx) error {
+		return tx.NeedPackages(ctx, platform.PkgSamba)
+	}}}}
+	if res := w.e.Apply(context.Background(), p, nil); !res.OK {
+		t.Fatal(res)
+	}
+	removed := false
+	w.pkgs.onRemove = func() {
+		// The removal script takes its entries out first; rpm then keeps the file.
+		w.write(t, "/etc/xml/catalog", "catalog\n")
+		removed = os.Rename(filepath.Join(w.root, "fs/etc/xml/catalog"), filepath.Join(w.root, "fs/etc/xml/catalog.rpmsave")) == nil
+	}
+	w.e.Uninstall(context.Background())
+	if _, err := os.Stat(filepath.Join(w.root, "fs/etc/xml/catalog.rpmsave")); err == nil {
+		t.Fatal("catalog.rpmsave left behind")
+	}
+	if !removed {
+		t.Fatal("the package was not removed")
+	}
+}
+
+// openSUSE's nss-mdns creates /etc/nsswitch.conf when installed and edits it again when
+// removed: the file is still Haznedar's to remove.
+func TestFileChangedByRemovalScriptsIsRemoved(t *testing.T) {
+	w := newWorld(t)
+	before := w.snapshot()
+	w.pkgs.deps["samba"] = nil
+	w.pkgs.onInstall = func() { w.write(t, "/etc/nsswitch.conf", "hosts: files mdns_minimal dns\n") }
+	p := Plan{Title: "p", Owner: "o", Steps: []Step{{Title: "pkg", Do: func(ctx context.Context, tx *Tx) error {
+		return tx.NeedPackages(ctx, platform.PkgSamba)
+	}}}}
+	if res := w.e.Apply(context.Background(), p, nil); !res.OK {
+		t.Fatal(res)
+	}
+	w.pkgs.onRemove = func() { w.write(t, "/etc/nsswitch.conf", "hosts: files dns\n") }
+	w.e.Uninstall(context.Background())
+	if after := w.snapshot(); after != before {
+		t.Fatalf("not as before:\n%s\n---\n%s", before, after)
+	}
+}
+
+// A file the admin changed after the install is left alone, removal scripts or not.
+func TestAdminEditedFileStays(t *testing.T) {
+	w := newWorld(t)
+	w.pkgs.deps["samba"] = nil
+	w.pkgs.onInstall = func() { w.write(t, "/etc/nsswitch.conf", "hosts: files mdns_minimal dns\n") }
+	p := Plan{Title: "p", Owner: "o", Steps: []Step{{Title: "pkg", Do: func(ctx context.Context, tx *Tx) error {
+		return tx.NeedPackages(ctx, platform.PkgSamba)
+	}}}}
+	if res := w.e.Apply(context.Background(), p, nil); !res.OK {
+		t.Fatal(res)
+	}
+	w.write(t, "/etc/nsswitch.conf", "hosts: files mdns_minimal dns wins\n")
+	w.pkgs.onRemove = func() { w.write(t, "/etc/nsswitch.conf", "hosts: files dns wins\n") }
+	w.e.Uninstall(context.Background())
+	if s, _ := w.read("/etc/nsswitch.conf"); s != "hosts: files dns wins\n" {
+		t.Fatalf("admin's file touched: %q", s)
 	}
 }

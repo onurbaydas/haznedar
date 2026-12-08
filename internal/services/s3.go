@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/onurbaydas/haznedar/internal/engine"
+	"github.com/onurbaydas/haznedar/internal/fsacl"
 	"github.com/onurbaydas/haznedar/internal/platform"
 )
 
@@ -43,7 +44,10 @@ var versitySums = map[string]string{
 
 // Files of the S3 service.
 const (
-	VersityBin = "/usr/local/lib/haznedar/versitygw"
+	// In a folder for programs: SELinux labels it bin_t there, so systemd starts it as an
+	// unconfined service. Under /usr/local/lib it would be lib_t and run confined as init_t,
+	// which may not write to the share (found on AlmaLinux 9).
+	VersityBin = "/usr/local/sbin/haznedar-versitygw"
 	S3Env      = "/etc/haznedar/s3.env"
 	S3Unit     = "haznedar-s3.service"
 	S3User     = "haznedar-s3"
@@ -209,8 +213,8 @@ func s3Plan(env Env, s any) engine.Plan {
 			}
 		}
 		return t.Exec(ctx, "S3 may use "+sh.Path,
-			[]string{"setfacl", "-R", "-m", "u:" + S3User + ":rwX,d:u:" + S3User + ":rwX", sh.Path},
-			[]string{"setfacl", "-R", "-x", "u:" + S3User + ",d:u:" + S3User, sh.Path}, false)
+			fsacl.Tree(sh.Path, "-m", "u:"+S3User+":rwX,d:u:"+S3User+":rwX"),
+			fsacl.Tree(sh.Path, "-x", "u:"+S3User+",d:u:"+S3User), false)
 	})
 	p.add("Write the service", S3Env+", "+S3Unit, func(ctx context.Context, tx *engine.Tx) error {
 		if err := tx.Mkdir("/etc/haznedar", 0o755); err != nil {

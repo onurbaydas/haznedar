@@ -42,6 +42,7 @@ func TestValidate(t *testing.T) {
 		{ID: "replicate-ab12", Name: "to nas2", Kind: KindReplicate, Schedule: Schedule{Every: "daily"}, Replicate: &Replicate{Remote: Remote{Host: "nas2.lan", User: "root"}, Target: "backup/media"}},
 		{ID: "backup-1", Name: "usb", Kind: KindBackup, Schedule: Schedule{Every: "manual"}, Backup: &Backup{Repository: "/srv/haznedar/usb/restic"}},
 		{ID: "sync-1", Name: "b2", Kind: KindSync, Schedule: Schedule{Every: "hourly"}, Sync: &Sync{Remote: "b2", Path: "bucket/x", Direction: "push", Mode: "copy"}},
+		{ID: "replicate-btrfs", Name: "btrfs", Kind: KindReplicate, Schedule: Schedule{Every: "daily"}, Replicate: &Replicate{Target: "/srv/haznedar/data/copy-docs"}},
 	}
 	for _, x := range ok {
 		if err := x.Validate(); err != nil {
@@ -54,6 +55,8 @@ func TestValidate(t *testing.T) {
 	bad := []Task{
 		{ID: "x", Name: "n", Kind: KindReplicate, Schedule: Schedule{Every: "daily"}, Replicate: &Replicate{Remote: Remote{Host: "-oProxyCommand=x"}, Target: "a/b"}},
 		{ID: "x", Name: "n", Kind: KindReplicate, Schedule: Schedule{Every: "daily"}, Replicate: &Replicate{Target: "a/b@snap"}},
+		{ID: "x", Name: "n", Kind: KindReplicate, Schedule: Schedule{Every: "daily"}, Replicate: &Replicate{Target: "/srv/../etc"}},
+		{ID: "x", Name: "n", Kind: KindReplicate, Schedule: Schedule{Every: "daily"}, Replicate: &Replicate{Target: "-x"}},
 		{ID: "x", Name: "n", Kind: KindBackup, Schedule: Schedule{Every: "daily"}, Backup: &Backup{Repository: "-x"}},
 		{ID: "x", Name: "n", Kind: KindBackup, Schedule: Schedule{Every: "daily"}, Backup: &Backup{Repository: "/r", Env: map[string]string{"bad name": "1"}}},
 		{ID: "x", Name: "n", Kind: KindSync, Schedule: Schedule{Every: "daily"}, Sync: &Sync{Remote: "b2", Path: "../x", Direction: "push", Mode: "copy"}},
@@ -92,5 +95,19 @@ func TestPruneAndCommon(t *testing.T) {
 	local := []snapshots.Snapshot{{Name: n(5)}, {Name: n(4)}, {Name: n(3)}}
 	if c := common(local, map[string]bool{n(3): true, n(4): true}, n(5)); c != n(4) {
 		t.Errorf("common %s", c)
+	}
+}
+
+func TestResticAtLeast(t *testing.T) {
+	for v, want := range map[string]bool{
+		"restic 0.14.0 compiled with go1.19.8 on linux/amd64": false,
+		"restic 0.16.4 compiled with go1.22.2 on linux/amd64": true,
+		"restic 0.18.0 compiled with go1.24 on linux/amd64":   true,
+		"restic 1.0.0":   true,
+		"something else": true,
+	} {
+		if got := resticAtLeast(v, 0, 16); got != want {
+			t.Errorf("%q: %v", v, got)
+		}
 	}
 }
