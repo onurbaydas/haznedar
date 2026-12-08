@@ -33,4 +33,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - run: shellcheck -S warning scripts/*.sh dev/lab/*.sh
+      - run: shellcheck -S warning scripts/*.sh dev/lab/*.sh dev/demo/*.sh
+  contrib:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prometheus rules
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends prometheus
+          promtool check rules contrib/prometheus/haznedar.rules.yml

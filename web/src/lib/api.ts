@@ -11,6 +11,10 @@ export class APIError extends Error {
 }
 
 export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+  if (__DEMO__) {
+    const { demoAPI } = await import('./demo')
+    return demoAPI(method, path, body) as Promise<T>
+  }
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET' && csrf) headers['X-CSRF-Token'] = csrf

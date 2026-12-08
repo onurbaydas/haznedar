@@ -1,0 +1,13 @@
+# Example scrape job. Create a token in Haznedar (Settings → API tokens)
+# and save it in a file only Prometheus can read.
+scrape_configs:
+  - job_name: haznedar
+    scheme: https
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/haznedar.token
+    tls_config:
+      insecure_skip_verify: true   # Haznedar's own certificate is self-signed; use ca_file with your own
+    static_configs:
+      - targets: ['nas.example.lan:8421']

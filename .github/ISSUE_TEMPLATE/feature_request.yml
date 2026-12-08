@@ -1,0 +1,28 @@
+name: Feature request
+description: Something Haznedar should do, or do differently.
+title: "Idea: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The job you want done, not yet the solution. "I want my photos copied to my parents' NAS every night" helps more than "add rsync".
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Haznedar help?
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do it today?
+      description: Another NAS system, a script, by hand…
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I can test it on my system
+        - label: I would like to try writing it

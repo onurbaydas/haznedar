@@ -24,6 +24,7 @@ real (virtual) machine; the test that proves it is named next to it.
 | Documentation (install, usage, support matrix, architecture, features, security policy, contributing) | done | `docs/` |
 | Pool disk changes, adopt, quotas, replication, backup, cloud sync, WebDAV, SFTP, FTP/FTPS, S3, iSCSI, discovery, DLNA, settings export/import, audit log; web pages for all of them | done on Ubuntu 24.04 and 26.04, Rocky 10 (ZFS), Debian 12, Fedora 44, openSUSE Tumbleweed, Arch (Btrfs), AlmaLinux 9 (mdadm + XFS); what is not yet run on a VM is listed in `docs/features.md` | `dev/lab/e2e-features.sh <vm> zfs|btrfs|mdraid` |
 | Directory services (AD, LDAP), UPS (NUT) | written; not run against a domain controller or a UPS | — |
+| Online demo (web UI with a pretend API, data captured from a lab VM and made anonymous), GitHub Pages, CodeQL, Scorecard, Prometheus alert rules (`contrib/`) | done | `npm run build:demo`, headless Chrome; `promtool check rules` in CI |
 | One-command install (`install.sh` → `haznedar install`, recorded in the ledger), release builds (glibc 2.28) | done; v0.1.0 published | e2e-install; real `curl … | sh` from GitHub on Debian 12 |
 
 ## Test log

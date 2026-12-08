@@ -6,12 +6,13 @@
   const vendorOf = (d: any) => (d.vendor && !/^0x[0-9a-f]+$/i.test(d.vendor) ? d.vendor : '')
   import { follow } from '../jobs.svelte'
   import Dialog from './Dialog.svelte'
-  let { disks, caps, onclose, oncreated }: { disks: any[]; caps: any; onclose: () => void; oncreated: () => void } = $props()
+  let { disks, caps, taken = [], onclose, oncreated }: { disks: any[]; caps: any; taken?: string[]; onclose: () => void; oncreated: () => void } = $props()
 
   const usable = $derived(disks.filter(d => d.state === 'free' || d.state === 'data'))
   let chosen = $state<string[]>(untrack(() => disks.filter(d => d.state === 'free').map(d => d.name)))
   let erase = $state<Record<string, string>>({})
-  let name = $state('tank')
+  // The first of tank, tank2, tank3… that no pool uses yet.
+  let name = $state(untrack(() => { let n = 1; while (taken.includes(n === 1 ? 'tank' : 'tank' + n)) n++; return n === 1 ? 'tank' : 'tank' + n }))
   let custom = $state(false)
   let type = $state(''), layout = $state(''), fs = $state('ext4')
   let encrypt = $state(false), passphrase = $state(''), passphrase2 = $state(''), autoUnlock = $state(true)

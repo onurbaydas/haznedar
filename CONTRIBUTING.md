@@ -25,6 +25,13 @@ make ui build-pam    # web interface + binary with PAM (needs libpam headers: li
 make check           # go vet, go test, svelte-check, gofmt
 ```
 
+Developing the interface without a server, against the online demo's pretend NAS
+(`web/src/lib/demo.ts`, data in `web/src/lib/demo/data.json`, captured with `dev/demo/capture.py`):
+
+```sh
+cd web && npm install && npm run dev:demo
+```
+
 Developing the interface against a running server:
 
 ```sh

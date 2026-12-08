@@ -1,0 +1,62 @@
+name: Online demo
+
+# Builds the web interface in demo mode (a pretend API in the browser, no server behind it:
+# web/src/lib/demo.ts) and publishes it to GitHub Pages at
+# https://<owner>.github.io/<repo>/demo/. GitHub Pages serves the gh-pages branch.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'scripts/pages-index.html'
+      - '.github/workflows/demo.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gh-pages
+  cancel-in-progress: false
+
+jobs:
+  demo:
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the demo
+        working-directory: web
+        run: |
+          npm ci --no-fund --no-audit
+          npm run check
+          npm run build:demo
+      - name: Publish to gh-pages
+        run: |
+          if git fetch -q origin gh-pages; then
+            git worktree add site origin/gh-pages
+          else
+            git worktree add --orphan -b gh-pages site
+          fi
+          rm -rf site/demo
+          cp -r web/dist-demo site/demo
+          cp scripts/pages-index.html site/index.html
+          touch site/.nojekyll
+          cd site
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The demo is already up to date."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Online demo from ${GITHUB_SHA::7}"
+          git push -q origin HEAD:gh-pages
+          echo "::notice::Demo published: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/demo/"

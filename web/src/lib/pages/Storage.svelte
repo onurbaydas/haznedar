@@ -108,7 +108,7 @@
 </div>
 
 {#if wizard}
-  <PoolWizard {disks} caps={system?.pools} onclose={() => (wizard = false)} oncreated={() => { wizard = false; load() }} />
+  <PoolWizard {disks} caps={system?.pools} taken={pools.map(p => p.name)} onclose={() => (wizard = false)} oncreated={() => { wizard = false; load() }} />
 {/if}
 
 {#if changing}<PoolDisks pool={changing} {disks} onclose={() => (changing = null)} ondone={load} />{/if}

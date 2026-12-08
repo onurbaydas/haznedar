@@ -1,0 +1,61 @@
+name: Test report
+description: You tried Haznedar. Tell us how it went, good or bad. Two minutes, and it helps a lot.
+title: "Test report: <distribution>, <pool type>"
+labels: ["test report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying Haznedar! Every report ("it just worked" included) tells us which
+        systems are safe and which need work. Only the first three questions are required.
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: How did it go?
+      options:
+        - Everything I tried worked
+        - Mostly worked, some rough edges
+        - Something important did not work
+        - I could not get it running
+        - Uninstall left something behind
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distribution and version
+      placeholder: "Debian 13, Ubuntu 24.04, Fedora 44, Arch, …"
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it run?
+      multiple: true
+      options:
+        - Online demo (browser only)
+        - Throwaway VM (docs/try-in-a-vm.md)
+        - A spare physical machine
+        - My real NAS with data I care about
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Haznedar version
+      placeholder: "v0.2.0"
+  - type: dropdown
+    id: pool
+    attributes:
+      label: Pool types
+      multiple: true
+      options: [ZFS, Btrfs, Linux RAID (mdadm), LVM, Single disk, Encrypted (LUKS2), Adopted an existing pool]
+  - type: textarea
+    id: tried
+    attributes:
+      label: What did you try?
+      description: Shares, clients (Windows, macOS, Linux), snapshots, backup, services…
+  - type: textarea
+    id: broke
+    attributes:
+      label: What did not work, or surprised you?

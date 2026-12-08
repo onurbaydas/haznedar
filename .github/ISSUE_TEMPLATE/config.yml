@@ -1,5 +1,11 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Question or "how do I…"
+    url: https://github.com/onurbaydas/haznedar/discussions/categories/q-a
+    about: Ask in Discussions; answers there help the next person too.
   - name: Security vulnerability
     url: https://github.com/onurbaydas/haznedar/security/advisories/new
-    about: Please report security problems privately.
+    about: Please report privately, not in a public issue.
+  - name: Try it first
+    url: https://github.com/onurbaydas/haznedar/blob/main/docs/try-in-a-vm.md
+    about: The online demo, and a throwaway test VM in four commands.

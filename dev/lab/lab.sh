@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Haznedar test lab: throwaway virtual machines from distribution cloud images, used to test
-# every supported system for real (docs/support-matrix.md lists what was tested where).
+# every supported system for real (docs/support.md lists what was tested where).
 #
 #   dev/lab/lab.sh up <distro> [name]   # start a VM (distro = image name, e.g. debian-13)
 #   dev/lab/lab.sh ssh <name> [cmd…]    # shell or command in the VM (as root)

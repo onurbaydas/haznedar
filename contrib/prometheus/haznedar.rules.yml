@@ -1,0 +1,55 @@
+# Prometheus alerting rules for the metrics Haznedar publishes at https://<server>:8421/metrics.
+# Haznedar already sends its own alerts by e-mail and webhook; these rules are for people who
+# collect everything in Prometheus/Alertmanager instead. Load with `rule_files:` and check with
+#   promtool check rules contrib/prometheus/haznedar.rules.yml
+groups:
+  - name: haznedar
+    rules:
+      - alert: HaznedarPoolUnhealthy
+        expr: haznedar_pool_healthy == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Pool {{ $labels.pool }} on {{ $labels.instance }} is {{ $labels.health }}"
+          description: "Open Storage in Haznedar to see which disk is missing or failing."
+
+      - alert: HaznedarPoolAlmostFull
+        expr: haznedar_pool_used_bytes / haznedar_pool_size_bytes > 0.90
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "Pool {{ $labels.pool }} on {{ $labels.instance }} is over 90% full"
+
+      - alert: HaznedarDiskSmartFailing
+        expr: haznedar_disk_smart_healthy == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Disk {{ $labels.disk }} ({{ $labels.model }}, {{ $labels.serial }}) reports a SMART problem"
+
+      - alert: HaznedarDiskBadSectorsGrowing
+        expr: increase(haznedar_disk_bad_sectors[1d]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Disk {{ $labels.disk }} ({{ $labels.serial }}): {{ $labels.kind }} sectors went up today"
+
+      - alert: HaznedarDiskHot
+        expr: haznedar_disk_temperature_celsius > 55
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Disk {{ $labels.disk }} on {{ $labels.instance }} is at {{ $value }} °C"
+
+      - alert: HaznedarChecksStopped
+        expr: time() - haznedar_last_check_timestamp_seconds > 3600
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Haznedar on {{ $labels.instance }} has not checked its pools and disks for an hour"
+
+      - alert: HaznedarOpenAlerts
+        expr: haznedar_alerts_open{severity="critical"} > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Haznedar on {{ $labels.instance }} reports {{ $value }} critical problem(s)"

@@ -1,0 +1,63 @@
+name: Bug report
+description: Something did not work, failed half-way, or an uninstall left something behind.
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! If your data is at risk right now, stop changing the pool and say so in the
+        first line: those reports are read first. Security problems: please report them
+        [privately](https://github.com/onurbaydas/haznedar/security/advisories/new) instead.
+  - type: input
+    id: version
+    attributes:
+      label: Haznedar version
+      description: "`haznedar version`, or the Overview page"
+      placeholder: "v0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: "Distribution, version and kernel: `. /etc/os-release; echo $PRETTY_NAME; uname -r`"
+      placeholder: "Debian 13, kernel 6.12.57"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Install or uninstall
+        - Disks and SMART
+        - Pools (ZFS, Btrfs, mdadm, LVM, encryption)
+        - Shares (SMB, NFS, quotas, ACLs)
+        - Snapshots
+        - Replication, backup or cloud sync
+        - Services (WebDAV, SFTP, FTP, S3, DLNA, discovery, iSCSI)
+        - Users, groups, sign-in
+        - Alerts and monitoring
+        - Web interface
+        - CLI or API
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: job
+    attributes:
+      label: The job's steps
+      description: "Activity → the job → \"Show the exact commands and files\", or `haznedar jobs`. Hide passwords and addresses you do not want to share."
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Service log
+      description: "`journalctl -u haznedar --since -1h`"
+      render: text

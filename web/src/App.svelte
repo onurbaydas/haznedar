@@ -94,6 +94,9 @@
       </div>
     </div>
   </header>
+  {#if __DEMO__}
+    <div class="demo-note" role="note">{t('Online demo: the data is made up and nothing you change is saved.')} <a href="https://github.com/onurbaydas/haznedar#install">{t('Install Haznedar')}</a></div>
+  {/if}
   <main onclick={() => (menu = false)} role="presentation">
     {#if section === '/'}<Overview {system} />
     {:else if section === '/storage'}<Storage {system} />
@@ -142,6 +145,8 @@
   .menu-row select { width: 120px; height: 28px; }
   .menu a, .menu-item { display: flex; width: 100%; padding: 0 14px; height: 34px; align-items: center; color: var(--text); background: none; border: 0; font: 400 13.5px var(--sans); text-decoration: none; }
   .menu a:hover, .menu-item:hover:not(:disabled) { background: var(--panel-2); text-decoration: none; }
+  .demo-note { background: var(--info-bg); color: var(--info); text-align: center; font-size: 13px; padding: 7px 14px; border-bottom: 1px solid var(--border, transparent); }
+  .demo-note a { color: inherit; font-weight: 600; margin-left: 6px; }
   main { max-width: 1320px; margin: 0 auto; padding: 28px 24px 40px; min-height: calc(100vh - 52px - 48px); }
   footer { max-width: 1320px; margin: 0 auto; padding: 14px 24px; display: flex; justify-content: space-between; gap: 12px; color: var(--faint); font-size: 12px; border-top: 1px solid var(--line); }
   @media (max-width: 860px) { .host, .name { display: none; } .inner { gap: 12px; padding: 0 14px; } main { padding: 20px 14px; } }

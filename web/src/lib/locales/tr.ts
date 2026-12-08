@@ -4,6 +4,7 @@
 export const tr: Record<string, string> = {
   // navigation and shell
   'Overview': 'Genel bakış', 'Storage': 'Depolama', 'Shares': 'Paylaşımlar', 'Users': 'Kullanıcılar', 'Activity': 'Etkinlik', 'Settings': 'Ayarlar',
+  'Online demo: the data is made up and nothing you change is saved.': 'Çevrim içi demo: veriler uydurmadır, yaptığınız değişiklikler kaydedilmez.', 'Install Haznedar': 'Haznedar\'ı kurun',
   'Main': 'Ana menü', 'Language': 'Dil', 'Light or dark': 'Açık veya koyu tema', 'Sign out': 'Çıkış yap', 'Page not found.': 'Sayfa bulunamadı.',
 
   // sign-in

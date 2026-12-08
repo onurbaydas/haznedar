@@ -6,8 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:demo": "HAZNEDAR_DEMO=1 vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dev:demo": "HAZNEDAR_DEMO=1 vite"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
