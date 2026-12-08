@@ -22,7 +22,7 @@ real (virtual) machine; the test that proves it is named next to it.
 | Monitoring: open problems, e-mail/ntfy/Gotify/Slack/Discord/JSON alerts with reminders and resolutions, scheduled SMART self-tests and scrubs (system schedules detected), Prometheus metrics | done | `go test ./internal/monitor`; `dev/lab/e2e-monitor.sh` |
 | Brand: logo, colours (smoke + green, WCAG AA contrast checked) | done | `docs/brand/` |
 | Documentation (install, usage, support matrix, architecture, features, security policy, contributing) | done | `docs/` |
-| Pool disk changes, adopt, quotas, replication, backup, cloud sync, WebDAV, SFTP, FTP/FTPS, S3, iSCSI, discovery, DLNA, settings export/import, audit log; web pages for all of them | done on Ubuntu 24.04 and 26.04 (ZFS), Debian 12 and openSUSE Tumbleweed (Btrfs), AlmaLinux 9 (mdadm + XFS, SELinux); what is not yet run on a VM is listed in `docs/features.md` | `dev/lab/e2e-features.sh <vm> zfs|btrfs|mdraid` |
+| Pool disk changes, adopt, quotas, replication, backup, cloud sync, WebDAV, SFTP, FTP/FTPS, S3, iSCSI, discovery, DLNA, settings export/import, audit log; web pages for all of them | done on Ubuntu 24.04 and 26.04, Rocky 10 (ZFS), Debian 12, Fedora 44, openSUSE Tumbleweed, Arch (Btrfs), AlmaLinux 9 (mdadm + XFS); what is not yet run on a VM is listed in `docs/features.md` | `dev/lab/e2e-features.sh <vm> zfs|btrfs|mdraid` |
 | Directory services (AD, LDAP), UPS (NUT) | written; not run against a domain controller or a UPS | — |
 | One-command install (`install.sh` → `haznedar install`, recorded in the ledger), release builds (glibc 2.28) | done; v0.1.0 published | e2e-install; real `curl … | sh` from GitHub on Debian 12 |
 
@@ -50,6 +50,9 @@ real (virtual) machine; the test that proves it is named next to it.
 | 2026-12-08 | openSUSE Tumbleweed (Btrfs raid1, SELinux enforcing, OpenSSH 10.6, full `kernel-default`) | e2e-features btrfs | all pass, identical (after the fixes below) |
 | 2026-12-08 | AlmaLinux 9 (mdadm RAID 1 + XFS, SELinux enforcing; restic, rclone, minidlna from EPEL) | e2e-features mdraid xfs: spare added and removed, XFS user quota, everything else as above except replication (needs ZFS or Btrfs) and wsdd (not packaged for RHEL) | all pass, identical (after the fixes below) |
 | 2026-12-08 | Ubuntu 24.04 (ZFS mirror) | e2e-features zfs again with the engine changes below | all pass, identical |
+| 2026-12-08 | Fedora 44 (Btrfs raid1, SELinux enforcing) | e2e-features btrfs | all pass, identical |
+| 2026-12-08 | Rocky Linux 10 (ZFS mirror from the OpenZFS kmod repository, SELinux enforcing) | e2e-features zfs (no wsdd on RHEL) | all pass, identical (after the zfs.repo fix below) |
+| 2026-12-08 | Arch Linux (Btrfs raid1) | e2e-features btrfs; SFTP refused with the reason (pam_shells), iSCSI refused (targetcli only in the AUR), DLNA refused until the system is updated (D10) | all pass, identical |
 
 e2e-install checks: install answers on :8421; web interface and CSP header served; API refuses
 without sign-in, with a wrong password and for non-admins; PAM sign-in of a real account in
@@ -168,6 +171,15 @@ intact on the pool.
   and `setsebool -P` rewrites the whole `booleans.local`: SELinux booleans are tracked one by one
   around every package install and first service start, and switched back with the line they
   added removed (D21).
+- Rocky 10: deleting the last ZFS pool removed `zfs-release` before Haznedar's edit of
+  `zfs.repo` (kmod instead of DKMS) was undone, and rpm kept the edited file as `.rpmsave`. A
+  shared resource's own later changes are now undone with it, newest first.
+- Arch's sshd PAM stack checks `/etc/shells` (pam_shells) and Haznedar's users have `nologin`:
+  SFTP with a password cannot work there. Haznedar says so before changing anything instead of
+  adding nologin to /etc/shells, which Arch's maintainers reject (bugs.archlinux.org FS#21981)
+  and which would weaken the check for every account.
+- Lab: Arch mounts its EFI partition on demand (`/efi` automount, 2-minute idle timeout); the
+  snapshot lists an automount point once, mounted or not.
 
 ## Decisions
 

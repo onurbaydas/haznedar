@@ -266,6 +266,9 @@ func sftpPlan(env Env, s any) engine.Plan {
 		if err != nil {
 			return err
 		}
+		if sh := pamShellsBlocks(tx, sf.Users); sh != "" {
+			return fmt.Errorf("this system's SSH sign-in only admits accounts whose shell is listed in /etc/shells (pam_shells, as on Arch Linux), and Haznedar's users have %s, which is not listed; SFTP with a password cannot work here. Haznedar does not add nologin to /etc/shells (that would weaken the check for every account)", sh)
+		}
 		if !includesDropIns(string(main)) {
 			return fmt.Errorf("this system's sshd_config does not include /etc/ssh/sshd_config.d (OpenSSH before 8.2 or an edited file); add \"Include /etc/ssh/sshd_config.d/*.conf\" at its top first")
 		}
@@ -359,4 +362,71 @@ func ftpHomes(ctx context.Context, tx *engine.Tx, env Env, users []string) error
 		}
 	}
 	return nil
+}
+
+// pamShellsBlocks returns the shell of a chosen user when sshd's PAM stack checks /etc/shells
+// (pam_shells) and that shell is not listed there; "" when SFTP can sign them in.
+func pamShellsBlocks(tx *engine.Tx, users []string) string {
+	read := func(p string) ([]byte, error) { return os.ReadFile(tx.Path(p)) }
+	if !pamStackHas(read, "sshd", "pam_shells", 0) {
+		return ""
+	}
+	shells, _ := os.ReadFile(tx.Path("/etc/shells"))
+	listed := map[string]bool{}
+	for _, l := range strings.Split(string(shells), "\n") {
+		listed[strings.TrimSpace(l)] = true
+	}
+	passwd, _ := os.ReadFile(tx.Path("/etc/passwd"))
+	want := map[string]bool{}
+	for _, u := range users {
+		want[u] = true
+	}
+	for _, l := range strings.Split(string(passwd), "\n") {
+		f := strings.Split(l, ":")
+		if len(f) == 7 && want[f[0]] && !listed[f[6]] {
+			return f[6]
+		}
+	}
+	return ""
+}
+
+// pamStackHas says whether the PAM service file (or a file it includes) uses module.
+func pamStackHas(read func(string) ([]byte, error), service, module string, depth int) bool {
+	if depth > 5 || strings.ContainsAny(service, "/.") {
+		return false
+	}
+	b, err := read("/etc/pam.d/" + service)
+	if err != nil {
+		b, err = read("/usr/lib/pam.d/" + service)
+		if err != nil {
+			return false
+		}
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		f := strings.Fields(l)
+		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
+			continue
+		}
+		if f[0] == "@include" && len(f) > 1 {
+			if pamStackHas(read, f[1], module, depth+1) {
+				return true
+			}
+			continue
+		}
+		if len(f) < 3 || !strings.HasPrefix(strings.TrimPrefix(f[0], "-"), "auth") {
+			continue
+		}
+		if f[1] == "include" || f[1] == "substack" {
+			if pamStackHas(read, f[2], module, depth+1) {
+				return true
+			}
+			continue
+		}
+		for _, x := range f[1:] {
+			if strings.TrimSuffix(filepath.Base(x), ".so") == module {
+				return true
+			}
+		}
+	}
+	return false
 }

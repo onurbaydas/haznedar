@@ -13,7 +13,7 @@ out=$1
   echo "## unit-files"; systemctl list-unit-files --no-legend --no-pager 2>/dev/null | awk '{print $1, $2}' | grep -v -E '^(session-|mark-autorelabel-done)' | sort
   # Services that run on demand (socket or D-Bus activated) come and go by themselves.
   echo "## running"; systemctl list-units --type=service --state=running --no-legend --no-pager --plain 2>/dev/null | awk '{print $1}' | grep -v -E '^(systemd-(hostnamed|timedated|localed|logind|userdbd|machined)|polkit|packagekit|fwupd|udisks2|dbus|user@[0-9]+|getty@|serial-getty@|NetworkManager-dispatcher|systemd-fsckd|man-db|plymouth|dnf-makecache|sssd-kcm|snapd).*' | sort
-  echo "## mounts"; findmnt -rn -o TARGET | grep -v -E '^/(proc|sys|dev|run)' | sort
+  echo "## mounts"; findmnt -rn -o TARGET | grep -v -E '^/(proc|sys|dev|run)' | sort -u   # an automount point (Arch's /efi) is listed once whether mounted or not
   echo "## firewall"; (firewall-cmd --list-all 2>/dev/null; ufw status 2>/dev/null) | grep -v '^$'
   echo "## srv"; find /srv /mnt -maxdepth 3 2>/dev/null | sort
   echo "## mail"; ls -A /var/spool/mail /var/mail 2>/dev/null | sort

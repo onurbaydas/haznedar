@@ -544,3 +544,32 @@ func TestAdminEditedFileStays(t *testing.T) {
 		t.Fatalf("admin's file touched: %q", s)
 	}
 }
+
+// A shared resource's own later edit (zfs.repo switched to the kmod repository after
+// zfs-release is installed) is undone with it when nothing needs it any more, before the
+// package goes; otherwise rpm keeps the edited file as .rpmsave.
+func TestSharedOwnersLaterChangesGoWithIt(t *testing.T) {
+	w := newWorld(t)
+	before := w.snapshot()
+	w.pkgs.deps["samba"] = nil
+	w.pkgs.onInstall = func() { w.write(t, "/etc/yum.repos.d/zfs.repo", "[zfs]\nenabled=1\n") }
+	p := Plan{Title: "pool", Owner: "pool:data", Steps: []Step{{Title: "repo", Do: func(ctx context.Context, tx *Tx) error {
+		if err := tx.NeedPackages(ctx, platform.PkgSamba); err != nil {
+			return err
+		}
+		return tx.As("shared:pkg:samba").WriteFile("/etc/yum.repos.d/zfs.repo", []byte("[zfs]\nenabled=0\n"), FileOpts{})
+	}}}}
+	if res := w.e.Apply(context.Background(), p, nil); !res.OK {
+		t.Fatal(res)
+	}
+	var atRemoval string
+	w.pkgs.onRemove = func() { atRemoval, _ = w.read("/etc/yum.repos.d/zfs.repo") }
+	w.e.RemoveOwner(context.Background(), "pool:data")
+	if atRemoval != "[zfs]\nenabled=1\n" {
+		t.Fatalf("package removed while the file was still edited: %q", atRemoval)
+	}
+	if n := len(w.e.Ledger.Records(nil)); n != 0 {
+		t.Fatalf("%d records left", n)
+	}
+	_ = before
+}

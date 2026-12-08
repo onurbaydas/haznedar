@@ -86,4 +86,6 @@ something the distribution does not ship, Haznedar says so before changing anyth
 | Debian 13 | not yet run | — not packaged ([tracker](https://tracker.debian.org/pkg/wsdd)); Windows finds the server by name or address | not yet run |
 | AlmaLinux 9 / RHEL family | ✓ tested (restic, rclone and minidlna come from EPEL, which Haznedar enables and removes again) | — not packaged | ✓ tested |
 | openSUSE Tumbleweed | ✓ tested; iSCSI volumes need the full `kernel-default` (the minimal `kernel-default-base` lacks `target_core_file` and `target_core_iblock`) | ✓ | ✓ tested |
-| Fedora, Rocky 10, Arch | not yet run | | |
+| Fedora 44 | ✓ tested | ✓ | ✓ tested |
+| Rocky Linux 10 | ✓ tested (restic, rclone from EPEL) | — not packaged | not yet run |
+| Arch Linux | ✓ tested, except: SFTP with passwords does not work (Arch's sshd PAM checks `/etc/shells`, see [FS#21981](https://bugs.archlinux.org/task/21981.html)); iSCSI is not available (`targetcli-fb` is only in the AUR) | ✓ | needs an up-to-date system (Haznedar does not run `pacman -Syu` itself, see D10) |

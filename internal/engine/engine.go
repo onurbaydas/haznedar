@@ -180,13 +180,28 @@ func (e *Engine) undoAll(ctx context.Context, recs []Record, rollback bool) []st
 // gcLocked undoes shared resources (packages, services, ports, include lines) that no owner
 // needs any more.
 func (e *Engine) gcLocked(ctx context.Context, rollback bool) []string {
-	recs := e.Ledger.Records(func(r Record) bool { return r.Kind != KindNeed && r.Key != "" })
-	var orphans []Record
-	for _, r := range recs {
-		if e.Ledger.needs(r.Key) == 0 {
-			orphans = append(orphans, r)
+	needed := map[string]bool{}
+	for _, r := range e.Ledger.Records(func(r Record) bool { return r.Kind == KindNeed }) {
+		needed[r.Key] = true
+	}
+	dead := map[string]bool{} // owners of shared resources nothing needs any more
+	for _, r := range e.Ledger.Records(func(r Record) bool { return r.Kind != KindNeed && r.Key != "" }) {
+		if !needed[r.Key] {
+			dead[r.Owner] = true
 		}
 	}
+	// A shared resource's own later changes (tx.As("shared:"+key), like the edit of zfs.repo
+	// after zfs-release is installed) go with it, newest first, so they are undone before the
+	// package that owns the file is removed.
+	orphans := e.Ledger.Records(func(r Record) bool {
+		if r.Kind == KindNeed {
+			return false
+		}
+		if r.Key != "" {
+			return !needed[r.Key]
+		}
+		return dead[r.Owner]
+	})
 	return e.undoAll(ctx, orphans, rollback)
 }
 

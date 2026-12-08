@@ -10,8 +10,9 @@
 # ZFS (Ubuntu, Debian): a spare in and out, a 3-way mirror and back, quotas per share, zfs send.
 # Btrfs: a device added and removed again, btrfs send. mdraid: a spare in and out, user quotas
 # on XFS or ext4, no replication. iSCSI volumes are zvols on ZFS and files elsewhere.
-# Set NO_WSD=1 where the distribution has no wsdd (Debian 13), NO_DLNA=1 where it has no
-# minidlna.
+# Set NO_WSD=1 where the distribution has no wsdd (Debian 13, RHEL family), NO_DLNA=1 where it
+# has no minidlna, NO_SFTP=1 where sshd's PAM checks /etc/shells (Arch) and NO_ISCSI=1 where
+# targetcli is not packaged (Arch): those must be refused with the reason.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 VM=$1 TYPE=${2:-zfs} FS=${3:-xfs}
@@ -156,16 +157,21 @@ curl -skf --ssl-reqd -u "alice:$PW" "ftp://$IP/data/docs/" | grep -q dav.txt && 
 curl -sk -u "alice:$PW" "ftp://$IP/data/docs/" >/dev/null 2>&1 && fail "plain FTP accepted" || pass "plain FTP refused"
 
 step "SFTP"
-H "haznedar service-set sftp '{\"enabled\":true,\"settings\":{\"users\":[\"alice\"]}}'" >/dev/null || fail "sftp on"
-H 'sshd -T -C user=alice,host=x,addr=127.0.0.1 | grep -qi "^forcecommand internal-sftp"' && pass "alice: SFTP only" || fail "no ForceCommand for alice"
-H 'sshd -T -C user=root,host=x,addr=127.0.0.1 | grep -qi "^forcecommand internal"' && fail "root affected" || pass "root not affected"
-ASK=$(mktemp); printf '#!/bin/sh\necho %s\n' "$PW" >"$ASK"; chmod +x "$ASK"
-SO="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no -o LogLevel=ERROR"
-printf 'put /etc/hostname data/docs/sftp.txt\nls /\n' | SSH_ASKPASS=$ASK SSH_ASKPASS_REQUIRE=force setsid -w sftp $SO "alice@$IP" >/dev/null 2>&1
-[ "$(H "stat -c %U $DOCS/sftp.txt")" = alice ] && pass "SFTP upload as alice" || fail "SFTP upload"
-OUT=$(SSH_ASKPASS=$ASK SSH_ASKPASS_REQUIRE=force setsid -w ssh $SO "alice@$IP" id 2>&1 || true)
-echo "$OUT" | grep -q "sftp connections only" && pass "no shell for alice" || fail "alice got a shell"
-rm -f "$ASK"
+if [ -n "${NO_SFTP:-}" ]; then
+	OUT=$(H "haznedar service-set sftp '{\"enabled\":true,\"settings\":{\"users\":[\"alice\"]}}'" 2>&1 || true)
+	echo "$OUT" | grep -q pam_shells && pass "SFTP refused with the reason (pam_shells)" || fail "SFTP: $OUT"
+else
+	H "haznedar service-set sftp '{\"enabled\":true,\"settings\":{\"users\":[\"alice\"]}}'" >/dev/null || fail "sftp on"
+	H 'sshd -T -C user=alice,host=x,addr=127.0.0.1 | grep -qi "^forcecommand internal-sftp"' && pass "alice: SFTP only" || fail "no ForceCommand for alice"
+	H 'sshd -T -C user=root,host=x,addr=127.0.0.1 | grep -qi "^forcecommand internal"' && fail "root affected" || pass "root not affected"
+	ASK=$(mktemp); printf '#!/bin/sh\necho %s\n' "$PW" >"$ASK"; chmod +x "$ASK"
+	SO="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no -o LogLevel=ERROR"
+	printf 'put /etc/hostname data/docs/sftp.txt\nls /\n' | SSH_ASKPASS=$ASK SSH_ASKPASS_REQUIRE=force setsid -w sftp $SO "alice@$IP" >/dev/null 2>&1
+	[ "$(H "stat -c %U $DOCS/sftp.txt")" = alice ] && pass "SFTP upload as alice" || fail "SFTP upload"
+	OUT=$(SSH_ASKPASS=$ASK SSH_ASKPASS_REQUIRE=force setsid -w ssh $SO "alice@$IP" id 2>&1 || true)
+	echo "$OUT" | grep -q "sftp connections only" && pass "no shell for alice" || fail "alice got a shell"
+	rm -f "$ASK"
+fi
 
 step "S3 (Versity Gateway) used through rclone by a cloud sync task"
 H "haznedar service-set s3 '{\"enabled\":true,\"settings\":{\"share\":\"objects\",\"accessKey\":\"labaccesskey1\",\"secretKey\":\"labsecretkey1234567890\"}}'" >/dev/null || fail "s3 on"
@@ -189,23 +195,28 @@ if [ -z "${NO_DLNA:-}" ]; then
 fi
 
 step "iSCSI volume, connected from the VM itself"
-H 'command -v iscsiadm >/dev/null' || fail "open-iscsi missing in the VM image"
-# The initiator name is made when iscsid first starts: keep the file as it was for the
-# uninstall comparison.
-H 'if test -f /etc/iscsi/initiatorname.iscsi; then cp -a /etc/iscsi/initiatorname.iscsi /root/initiatorname.bak; else touch /root/initiatorname.none; fi; systemctl start iscsid; sleep 1'
-INI=$(H "sed -n 's/^InitiatorName=//p' /etc/iscsi/initiatorname.iscsi")
-H "haznedar volume-create '{\"name\":\"vol1\",\"pool\":\"data\",\"size\":536870912,\"thin\":true,\"initiators\":[\"$INI\"]}'" >/dev/null || fail "volume"
-IQN=$(H 'haznedar volumes' | js "d[0]['iqn']")
-VDEV=$(H 'haznedar volumes' | js "d[0]['device']")
-H "iscsiadm -m discovery -t st -p 127.0.0.1 >/dev/null && iscsiadm -m node -T $IQN -p 127.0.0.1 --login >/dev/null" || fail "iSCSI login"
-sleep 2
-H "lsblk -S -o NAME,TRAN | grep -q iscsi" && pass "iSCSI disk visible" || fail "no iSCSI disk"
-H 'haznedar volumes' | js "d[0]['sessions'][0]['initiator']" | grep -q "$INI" && pass "session shown" || fail "session not shown"
-H "iscsiadm -m node -T $IQN -p 127.0.0.1 --logout >/dev/null; iscsiadm -m node -o delete -T $IQN >/dev/null; iscsiadm -m discoverydb -t st -p 127.0.0.1 -o delete >/dev/null 2>&1; true"
-H 'haznedar volume-delete vol1' >/dev/null || fail "volume delete"
-H 'systemctl stop iscsid iscsid.socket; test -f /root/initiatorname.bak && mv /root/initiatorname.bak /etc/iscsi/initiatorname.iscsi; test -f /root/initiatorname.none && rm -f /etc/iscsi/initiatorname.iscsi /root/initiatorname.none; grep -q /etc/multipath/wwids /root/before.txt || rm -f /etc/multipath/wwids; rmdir /etc/multipath 2>/dev/null; true'
-H "test -e $VDEV" && pass "volume data kept after delete ($VDEV)" || fail "volume data gone"
-[ "$TYPE" = zfs ] || H "rm -f $VDEV; rmdir $(dirname "$VDEV") 2>/dev/null; true"
+if [ -n "${NO_ISCSI:-}" ]; then
+	OUT=$(H "haznedar volume-create '{\"name\":\"vol1\",\"pool\":\"data\",\"size\":536870912,\"thin\":true,\"initiators\":[\"iqn.2026-12.lab.test:x\"]}'" 2>&1 || true)
+	echo "$OUT" | grep -qi "not available" && pass "iSCSI refused with the reason" || fail "iSCSI: $OUT"
+else
+	H 'command -v iscsiadm >/dev/null' || fail "open-iscsi missing in the VM image"
+	# The initiator name is made when iscsid first starts: keep the file as it was for the
+	# uninstall comparison.
+	H 'if test -f /etc/iscsi/initiatorname.iscsi; then cp -a /etc/iscsi/initiatorname.iscsi /root/initiatorname.bak; else touch /root/initiatorname.none; fi; systemctl start iscsid; sleep 1'
+	INI=$(H "sed -n 's/^InitiatorName=//p' /etc/iscsi/initiatorname.iscsi")
+	H "haznedar volume-create '{\"name\":\"vol1\",\"pool\":\"data\",\"size\":536870912,\"thin\":true,\"initiators\":[\"$INI\"]}'" >/dev/null || fail "volume"
+	IQN=$(H 'haznedar volumes' | js "d[0]['iqn']")
+	VDEV=$(H 'haznedar volumes' | js "d[0]['device']")
+	H "iscsiadm -m discovery -t st -p 127.0.0.1 >/dev/null && iscsiadm -m node -T $IQN -p 127.0.0.1 --login >/dev/null" || fail "iSCSI login"
+	sleep 2
+	H "lsblk -S -o NAME,TRAN | grep -q iscsi" && pass "iSCSI disk visible" || fail "no iSCSI disk"
+	H 'haznedar volumes' | js "d[0]['sessions'][0]['initiator']" | grep -q "$INI" && pass "session shown" || fail "session not shown"
+	H "iscsiadm -m node -T $IQN -p 127.0.0.1 --logout >/dev/null; iscsiadm -m node -o delete -T $IQN >/dev/null; iscsiadm -m discoverydb -t st -p 127.0.0.1 -o delete >/dev/null 2>&1; true"
+	H 'haznedar volume-delete vol1' >/dev/null || fail "volume delete"
+	H 'systemctl stop iscsid iscsid.socket; test -f /root/initiatorname.bak && mv /root/initiatorname.bak /etc/iscsi/initiatorname.iscsi; test -f /root/initiatorname.none && rm -f /etc/iscsi/initiatorname.iscsi /root/initiatorname.none; grep -q /etc/multipath/wwids /root/before.txt || rm -f /etc/multipath/wwids; rmdir /etc/multipath 2>/dev/null; true'
+	H "test -e $VDEV" && pass "volume data kept after delete ($VDEV)" || fail "volume data gone"
+	[ "$TYPE" = zfs ] || H "rm -f $VDEV; rmdir $(dirname "$VDEV") 2>/dev/null; true"
+fi
 
 step "settings export and audit log"
 H 'haznedar config-export' | js "len(d['shares']), len(d['tasks']), d['secrets']" | grep -q "^2 $TASKS False" && pass "settings exported without secrets" || fail "export"
@@ -213,7 +224,8 @@ H 'haznedar config-export' | grep -q 'Backup-Passw0rd' && fail "password in an e
 H 'haznedar audit' | grep -q 'PUT /api/v1/services/webdav' && pass "changes in the audit log" || fail "audit log"
 
 step "clean up and uninstall"
-for s in dlna discovery s3 sftp ftp webdav; do H "haznedar service-set $s '{\"enabled\":false}'" >/dev/null || fail "turn off $s"; done
+SVCS="discovery s3 ftp webdav"; [ -z "${NO_DLNA:-}" ] && SVCS="dlna $SVCS"; [ -z "${NO_SFTP:-}" ] && SVCS="$SVCS sftp"
+for s in $SVCS; do H "haznedar service-set $s '{\"enabled\":false}'" >/dev/null || fail "turn off $s"; done
 TL="sync1 bak1"; [ "$TASKS" = 3 ] && TL="$TL rep1"
 for t in $TL; do H "haznedar task-delete $t" >/dev/null || fail "delete task $t"; done
 H 'haznedar cloud-delete local-s3' >/dev/null || fail "delete cloud account"
