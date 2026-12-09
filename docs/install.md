@@ -139,7 +139,9 @@ Tested on 2026-12-09 with the repository built by `scripts/repo.sh`, served to t
 Each run went through these steps: add the repository; check that a wrong key is refused; install
 0.3.0 and upgrade to 0.3.1; remove the package and the repository. Ubuntu 24.04 (apt),
 AlmaLinux 9 (dnf) and openSUSE Tumbleweed (zypper) were each identical to the snapshot taken
-before.
+before. Then, with the published repository, the commands above exactly as written, on the
+same three systems: install from GitHub Pages, the service answers, removal leaves the system
+identical.
 
 ## The certificate
 
