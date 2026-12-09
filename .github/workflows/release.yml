@@ -29,3 +29,9 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/haznedar-linux-* dist/install.sh dist/*.deb dist/*.rpm dist/SHA256SUMS docs/man/haznedar.8 \
             --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+  repo:
+    needs: release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/repo.yml
+    secrets: inherit

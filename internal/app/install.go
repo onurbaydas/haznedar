@@ -76,7 +76,7 @@ func (a *App) InstallPlan(binary []byte) engine.Plan {
 	add("Open the web interface port", "port "+string(WebPort)+" in the firewall, when one is active", func(ctx context.Context, tx *engine.Tx) error {
 		return tx.NeedPorts(ctx, WebPort)
 	})
-	if binary == nil {
+	if _, err := os.Stat(BinaryPath); binary == nil && err == nil {
 		add("Remove the copy install.sh installed", BinaryPath+", now that the package provides the program", func(ctx context.Context, tx *engine.Tx) error {
 			return tx.UndoFile(ctx, BinaryPath)
 		})

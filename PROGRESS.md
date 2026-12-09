@@ -26,7 +26,7 @@ real (virtual) machine; the test that proves it is named next to it.
 | Directory services (AD, LDAP), UPS (NUT) | written; not run against a domain controller or a UPS | — |
 | Online demo (web UI with a pretend API, data captured from a lab VM and made anonymous), GitHub Pages, CodeQL, Scorecard, Prometheus alert rules (`contrib/`) | done | `npm run build:demo`, headless Chrome; `promtool check rules` in CI |
 | One-command install (`install.sh` → `haznedar install`, recorded in the ledger), release builds (glibc 2.28) | done; v0.1.0 published | e2e-install; real `curl … | sh` from GitHub on Debian 12 |
-| .deb and .rpm packages (program owned by the package, the rest by the ledger; removal refuses when it would need the package manager) | done; attached to releases from v0.3.0; no package repository yet (#29) | `scripts/packages.sh`; install, upgrade, removal and snapshot diff on Ubuntu 24.04, Debian 12, AlmaLinux 9, openSUSE Tumbleweed |
+| .deb and .rpm packages (program owned by the package, the rest by the ledger; removal refuses when it would need the package manager), signed apt/rpm repository on GitHub Pages | done; attached to releases from v0.3.0; repository built by `.github/workflows/repo.yml` | `scripts/packages.sh`; install, upgrade, removal and snapshot diff on Ubuntu 24.04, Debian 12, AlmaLinux 9, openSUSE Tumbleweed |
 
 ## Test log
 
@@ -59,6 +59,7 @@ real (virtual) machine; the test that proves it is named next to it.
 | 2026-12-09 | Debian 13 (fresh cloud-image VM, open-iscsi added before the baseline as on the other VMs) | e2e-features btrfs, NO_WSD | 24/24, identical |
 | 2026-12-09 | Debian 13 cloud image under virt-install (docs/try-in-a-vm.md, steps 1–4 as written) | root password change at first login, v0.2.1 from GitHub, Btrfs RAID1 pool, user, share, SMB write from the desktop, uninstall, files still on the disks | works; the doc now says that Debian forces the password change, that the pool is not mounted after an uninstall, and that virt-install leaves a storage pool to remove |
 | 2026-12-09 | Ubuntu 24.04, Debian 12, AlmaLinux 9, openSUSE Tumbleweed: .deb / .rpm 0.3.0 and 0.3.1 | apt/dnf/zypper install (service answers, unit runs /usr/bin/haznedar), upgrade 0.3.0 → 0.3.1, removal with a pool + user + SMB share set up (refused, nothing changed, service running again), `haznedar uninstall` then removal; install.sh install then the package over it (copy in /usr/local/bin removed, install.sh refuses afterwards) | identical to the snapshot before the install on all four (Debian family after `purge --autoremove`) |
+| 2026-12-09 | Ubuntu 24.04 (apt), AlmaLinux 9 (dnf), openSUSE Tumbleweed (zypper): signed repository from `scripts/repo.sh`, served as files | wrong key refused (apt NO_PUBKEY, dnf "Bad GPG signature"); install 0.3.0, upgrade to 0.3.1 (on Ubuntu only haznedar upgraded: a first try with `apt upgrade` also upgraded cloud-init, whose files then differed); remove the package, the repository and the key | identical on all three |
 
 e2e-install checks: install answers on :8421; web interface and CSP header served; API refuses
 without sign-in, with a wrong password and for non-admins; PAM sign-in of a real account in
@@ -280,8 +281,18 @@ lock while those scripts run, so apt, dnf and zypper cannot be called from them:
 holds packages Haznedar installed, or settings of features, the removal stops before changing
 anything and says to run `haznedar uninstall` first. `smartmontools` is a recommended package
 instead of a ledger change for the same reason. Built with dpkg-deb (Debian 12) and rpmbuild
-(AlmaLinux 8) in containers, without third-party packaging tools. Not done: a signed apt/dnf
-repository (needs a signing key and hosting decided by the maintainer, #29).
+(AlmaLinux 8) in containers, without third-party packaging tools.
+
+### D17 — Signed package repository on GitHub Pages, rebuilt from the releases
+The maintainer chose GitHub Pages as the host. `scripts/repo.sh` builds the apt repository with
+apt-ftparchive (signed `InRelease` and `Release.gpg`) and the rpm-md repository with rpmsign and
+createrepo_c (signed packages and `repomd.xml.asc`, key also as `repomd.xml.key` for zypper).
+It rebuilds both from the packages of every release each time, so nothing has to be kept in
+step by hand. Already signed rpm files are taken from gh-pages, which keeps their bytes the same
+and stops the branch from growing on every run. The key is RSA 4096, not Ed25519, because rpm on
+RHEL 8 cannot check EdDSA signatures. It has no expiry date, and its revocation certificate is
+kept by the maintainer. The private key exists only as the Actions secret `REPO_SIGNING_KEY` and in
+the maintainer's backup. Fingerprint: 5F64B29664D7AF427F4234D59C205C8248753306.
 
 ### D12 — Haznedar installs itself through its own ledger
 `haznedar install` copies the program to /usr/local/bin (no package manager writes there), writes

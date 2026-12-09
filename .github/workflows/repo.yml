@@ -1,0 +1,71 @@
+name: Package repository
+
+# Builds the signed apt and rpm repositories from the .deb and .rpm files of every release
+# (scripts/repo.sh) and publishes them on GitHub Pages next to the online demo:
+#   https://<owner>.github.io/<repo>/apt   and   …/rpm
+# Runs after each release (called by release.yml) and by hand. Needs the secret
+# REPO_SIGNING_KEY: the armored private key whose public half is packaging/haznedar.asc.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gh-pages
+  cancel-in-progress: false
+
+jobs:
+  repo:
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Packages of every release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p pkgs
+          for t in $(gh release list --limit 200 --json tagName --jq '.[].tagName'); do
+            gh release download "$t" -D pkgs -p '*.deb' -p '*.rpm' 2>/dev/null || true # older releases have none
+          done
+          if git fetch -q origin gh-pages; then
+            git worktree add site origin/gh-pages
+            # Keep the rpm files signed by an earlier run: re-signing would change their bytes.
+            for f in site/rpm/*.rpm; do [ -f "$f" ] && cp -f "$f" pkgs/; done
+          else
+            git worktree add --orphan -b gh-pages site
+          fi
+          ls -l pkgs
+          ls pkgs/*.deb pkgs/*.rpm >/dev/null
+      - name: Build and sign
+        env:
+          REPO_SIGNING_KEY: ${{ secrets.REPO_SIGNING_KEY }}
+        run: |
+          if [ -z "$REPO_SIGNING_KEY" ]; then
+            echo "::error::The secret REPO_SIGNING_KEY is not set (see docs/install.md#package-repository)."
+            exit 1
+          fi
+          (umask 077; printf '%s\n' "$REPO_SIGNING_KEY" > "$RUNNER_TEMP/key.asc")
+          REPO_URL="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" \
+            scripts/repo.sh pkgs build "$RUNNER_TEMP/key.asc"
+          rm -f "$RUNNER_TEMP/key.asc"
+      - name: Publish to gh-pages
+        run: |
+          rm -rf site/apt site/rpm
+          cp -r build/apt build/rpm build/haznedar.asc build/haznedar.gpg build/haznedar.repo build/haznedar.sources site/
+          touch site/.nojekyll
+          cd site
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The repository is already up to date."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Package repository from ${GITHUB_SHA::7}"
+          git push -q origin HEAD:gh-pages
+          echo "::notice::Repository published: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/apt and /rpm"

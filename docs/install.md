@@ -36,7 +36,8 @@ sudo sh install.sh --binary ./haznedar-linux-amd64          # offline, with a bi
 ## Packages
 
 Every release also has a `.deb` (Debian, Ubuntu) and an `.rpm` (RHEL, AlmaLinux, Rocky, Fedora,
-openSUSE) for amd64. They are not in a package repository yet (#29): download one from the
+openSUSE) for amd64. Install them from the [package repository](#package-repository), which then
+brings updates with the system's own updates. You can also download one from the
 [latest release](https://github.com/onurbaydas/haznedar/releases/latest), check it against
 `SHA256SUMS`, and install it with the package manager:
 
@@ -82,6 +83,63 @@ Tested on 2026-12-09, each time comparing the system with a snapshot taken befor
 | Debian 12 | apt | — | identical |
 | AlmaLinux 9 | dnf, 0.3.0 → 0.3.1 | refused; after `haznedar uninstall` removed | identical |
 | openSUSE Tumbleweed | zypper | — | identical |
+
+## Package repository
+
+GitHub Pages serves a signed apt repository and a signed rpm repository at
+`https://onurbaydas.github.io/haznedar/`. A workflow rebuilds both after every release from the
+packages of all releases (`.github/workflows/repo.yml`, `scripts/repo.sh`).
+
+The signing key (RSA 4096) has this fingerprint. Check it before you trust the key:
+
+```
+5F64 B296 64D7 AF42 7F42  34D5 9C20 5C82 4875 3306
+```
+
+The same key is in this repository as [`packaging/haznedar.asc`](../packaging/haznedar.asc).
+
+**Debian, Ubuntu**
+
+```sh
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://onurbaydas.github.io/haznedar/haznedar.gpg | sudo tee /etc/apt/keyrings/haznedar.gpg >/dev/null
+curl -fsSL https://onurbaydas.github.io/haznedar/haznedar.sources | sudo tee /etc/apt/sources.list.d/haznedar.sources >/dev/null
+sudo apt update && sudo apt install haznedar
+```
+
+**RHEL, AlmaLinux, Rocky, Fedora**
+
+```sh
+sudo curl -fsSL -o /etc/yum.repos.d/haznedar.repo https://onurbaydas.github.io/haznedar/haznedar.repo
+sudo dnf install haznedar        # asks you to accept the key: compare the fingerprint
+```
+
+**openSUSE**
+
+```sh
+sudo rpm --import https://onurbaydas.github.io/haznedar/haznedar.asc
+sudo zypper addrepo https://onurbaydas.github.io/haznedar/haznedar.repo
+sudo zypper install haznedar
+```
+
+Updates then come with `apt upgrade`, `dnf upgrade` or `zypper update`. The repository signs the
+`InRelease` file (apt), every rpm, and `repomd.xml` (dnf and zypper check both). With a wrong key,
+apt reports "NO_PUBKEY" and dnf reports "Bad GPG signature", and neither installs anything; both
+were tried.
+
+To stop using the repository after removing the package:
+
+```sh
+sudo rm /etc/apt/sources.list.d/haznedar.sources /etc/apt/keyrings/haznedar.gpg   # Debian, Ubuntu
+sudo rm /etc/yum.repos.d/haznedar.repo && sudo rpm -e gpg-pubkey-48753306           # RHEL family
+sudo zypper removerepo haznedar && sudo rpm -e gpg-pubkey-48753306                 # openSUSE
+```
+
+Tested on 2026-12-09 with the repository built by `scripts/repo.sh`, served to the VM as files.
+Each run went through these steps: add the repository; check that a wrong key is refused; install
+0.3.0 and upgrade to 0.3.1; remove the package and the repository. Ubuntu 24.04 (apt),
+AlmaLinux 9 (dnf) and openSUSE Tumbleweed (zypper) were each identical to the snapshot taken
+before.
 
 ## The certificate
 
