@@ -26,9 +26,12 @@ func install(ctx context.Context, stateDir string) error {
 	if err != nil {
 		return err
 	}
-	binary, err := os.ReadFile(self)
-	if err != nil {
-		return err
+	// Installed by a .deb or .rpm: the package manager owns the program, so it is not copied.
+	var binary []byte
+	if self != app.PackagedPath {
+		if binary, err = os.ReadFile(self); err != nil {
+			return err
+		}
 	}
 	stopDaemon(ctx)
 	lock, err := app.Lock(stateDir)
@@ -83,7 +86,12 @@ func install(ctx context.Context, stateDir string) error {
 	fmt.Println()
 	fmt.Println("Sign in with root or an account in one of the groups wheel, sudo, admin or haznedar-admins.")
 	fmt.Println("The browser warns about the certificate on the first visit: it is this server's own, made at install.")
-	fmt.Println("To remove Haznedar and every change it made (your data stays): sudo haznedar uninstall")
+	if binary == nil {
+		fmt.Println("To remove Haznedar and every change it made (your data stays): remove the haznedar package")
+		fmt.Println("(if Haznedar installed packages for features, run sudo haznedar uninstall first).")
+	} else {
+		fmt.Println("To remove Haznedar and every change it made (your data stays): sudo haznedar uninstall")
+	}
 	return nil
 }
 

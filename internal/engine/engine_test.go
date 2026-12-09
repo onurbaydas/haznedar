@@ -573,3 +573,35 @@ func TestSharedOwnersLaterChangesGoWithIt(t *testing.T) {
 	}
 	_ = before
 }
+
+// A package takes over the program from install.sh: the copy in /usr/local/bin goes, the
+// other files of the same owner stay recorded.
+func TestUndoFileUndoesOnlyThatFile(t *testing.T) {
+	w := newWorld(t)
+	before := w.snapshot()
+	ctx := context.Background()
+	write := func(p string) Step {
+		return Step{Title: p, Do: func(ctx context.Context, tx *Tx) error { return tx.WriteFile(p, []byte("x"), FileOpts{}) }}
+	}
+	if res := w.e.Apply(ctx, Plan{Title: "install", Owner: "core", Steps: []Step{write("/usr/local/bin/haznedar"), write("/etc/pam.d/haznedar")}}, nil); !res.OK {
+		t.Fatal(res)
+	}
+	res := w.e.Apply(ctx, Plan{Title: "packaged", Owner: "core", Steps: []Step{{Title: "drop", Do: func(ctx context.Context, tx *Tx) error {
+		return tx.UndoFile(ctx, "/usr/local/bin/haznedar")
+	}}}}, nil)
+	if !res.OK {
+		t.Fatal(res)
+	}
+	if _, ok := w.read("/usr/local/bin/haznedar"); ok {
+		t.Fatal("the copy is still there")
+	}
+	if _, ok := w.read("/etc/pam.d/haznedar"); !ok {
+		t.Fatal("another file of the owner was undone")
+	}
+	if errs := w.e.Uninstall(ctx); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if after := w.snapshot(); after != before {
+		t.Fatalf("not clean:\n%s\n---\n%s", before, after)
+	}
+}

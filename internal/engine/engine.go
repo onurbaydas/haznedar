@@ -309,3 +309,20 @@ func (t *Tx) ForgetOwner(ctx context.Context, owner string) error {
 	}
 	return nil
 }
+
+// UndoFile undoes this owner's record of a file it wrote, as if it had never been written
+// (the copy of the program install.sh put in /usr/local/bin, once a package provides it).
+// Like RemoveOwner, put such a step last in a plan: an undone record is gone.
+func (t *Tx) UndoFile(ctx context.Context, path string) error {
+	recs := t.e.Ledger.Records(func(r Record) bool {
+		if r.Owner != t.owner || r.Kind != KindFile {
+			return false
+		}
+		d, err := decode[fileData](r)
+		return err == nil && d.Path == path
+	})
+	if errs := t.e.undoAll(ctx, recs, false); len(errs) > 0 {
+		return errors.New(strings.Join(errs, "; "))
+	}
+	return nil
+}

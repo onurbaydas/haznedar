@@ -47,6 +47,10 @@ elif command -v openrc-run >/dev/null 2>&1 || [ -x /sbin/openrc-run ]; then :
 else die "neither systemd nor OpenRC is running the system; Haznedar needs one of them to run its service"
 fi
 
+if [ -x /usr/bin/haznedar ] && { dpkg -S /usr/bin/haznedar >/dev/null 2>&1 || rpm -qf /usr/bin/haznedar >/dev/null 2>&1; }; then
+	die "Haznedar is installed from a .deb or .rpm package here; update it with apt, dnf or zypper"
+fi
+
 if ! ldd --version 2>&1 | grep -qiE 'glibc|gnu libc'; then
 	die "this system does not use the GNU C library (musl?). See docs/support.md for what is supported."
 fi

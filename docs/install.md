@@ -33,6 +33,56 @@ curl -fsSL …/install.sh | sudo sh -s -- --version v0.1.0   # a specific releas
 sudo sh install.sh --binary ./haznedar-linux-amd64          # offline, with a binary you have
 ```
 
+## Packages
+
+Every release also has a `.deb` (Debian, Ubuntu) and an `.rpm` (RHEL, AlmaLinux, Rocky, Fedora,
+openSUSE) for amd64. They are not in a package repository yet (#29): download one from the
+[latest release](https://github.com/onurbaydas/haznedar/releases/latest), check it against
+`SHA256SUMS`, and install it with the package manager:
+
+```sh
+sudo apt install ./haznedar_<version>_amd64.deb         # Debian, Ubuntu
+sudo dnf install ./haznedar-<version>-1.x86_64.rpm      # RHEL family, Fedora
+sudo zypper install ./haznedar-<version>-1.x86_64.rpm   # openSUSE
+```
+
+How the work is divided between the package and Haznedar's ledger:
+
+- The package owns the program (`/usr/bin/haznedar`), the man page and the documentation. It
+  recommends `smartmontools`, which apt, dnf and zypper install by default.
+- After installing or upgrading, the package runs `haznedar install`. That sets up the PAM file, the
+  service and the firewall port exactly as above, recorded in the ledger, and starts the service.
+  If Haznedar was installed with `install.sh` before, the copy in `/usr/local/bin` is removed and
+  everything else stays as it is.
+- Before removal, the package runs `haznedar uninstall --package`, which undoes every recorded
+  change. There is one case where it cannot: Haznedar installed packages for a feature (Samba for
+  shares, for example), or features are set up. apt, dnf and zypper cannot run while they are
+  removing Haznedar, so the removal stops, nothing is changed, and you are told to run
+  `sudo haznedar uninstall` first. After that, remove the package again.
+- Upgrades go through the package manager. `install.sh` refuses to run on a system where Haznedar
+  came from a package.
+- To take away everything the package brought, use `sudo apt purge --autoremove haznedar`. A plain
+  `apt remove` leaves `smartmontools` and its configuration files, as apt does with every
+  recommended package. dnf removes `smartmontools` together with Haznedar. If your system does
+  not install recommended packages (`solver.onlyRequires = true` in zypper, as in some openSUSE
+  images, or `--no-install-recommends`), install `smartmontools` yourself to see disk health.
+- If dnf refuses the removal for the reason above, it has already removed `smartmontools` in the same
+  transaction; that is how dnf works. Haznedar keeps running without disk health until you finish
+  with `sudo haznedar uninstall` and `dnf remove haznedar`.
+- A system that was installed with `install.sh` and then switched to the package also refuses the
+  first removal: the `smartmontools` that Haznedar installed itself can only be removed by
+  `haznedar uninstall`.
+
+Tested on 2026-12-09, each time comparing the system with a snapshot taken before the install:
+
+| System | Install, upgrade | Remove with features set up | Result after removal |
+|---|---|---|---|
+| Ubuntu 24.04 | apt, 0.3.0 → 0.3.1 | refused; after `haznedar uninstall` removed | identical (after `purge --autoremove`) |
+| Ubuntu 24.04, install.sh first | the copy in `/usr/local/bin` removed | refused (smartmontools); then removed | identical |
+| Debian 12 | apt | — | identical |
+| AlmaLinux 9 | dnf, 0.3.0 → 0.3.1 | refused; after `haznedar uninstall` removed | identical |
+| openSUSE Tumbleweed | zypper | — | identical |
+
 ## The certificate
 
 The web interface uses HTTPS from the start, with a certificate the server makes for itself at
@@ -43,7 +93,7 @@ no public authority signed it. To use your own certificate, replace both files (
 
 ## Upgrading
 
-Run the installer again. `haznedar install` replaces the program, restarts the service, and
+With a package: install the newer package. Otherwise run the installer again. `haznedar install` replaces the program, restarts the service, and
 records the change so that an uninstall still removes everything.
 
 ## Uninstalling

@@ -181,6 +181,9 @@ service and opens port 8421 when firewalld or ufw is active. Then open `https://
 accept the self-signed certificate once, and sign in as `root` or with an account in the
 `wheel`, `sudo`, `admin` or `haznedar-admins` group.
 
+Prefer a package? Each release has a `.deb` and an `.rpm` (amd64) that apt, dnf and zypper
+install, upgrade and remove; see [packages](docs/install.md#packages).
+
 Upgrade: run the same command again. Remove Haznedar and every change it made (your pools and
 files stay):
 

@@ -1,0 +1,43 @@
+# Built by scripts/packages.sh from the release binary; see docs/install.md#packages.
+%global debug_package %{nil}
+Name:           haznedar
+Version:        @VERSION@
+Release:        1
+Summary:        Storage manager and NAS for the Linux you already run
+License:        AGPL-3.0-or-later
+URL:            https://github.com/onurbaydas/haznedar
+Source0:        haznedar
+Source1:        haznedar.8.gz
+Source2:        README.md
+Source3:        LICENSE
+Requires:       glibc >= 2.28
+Recommends:     smartmontools
+
+%description
+Haznedar manages disks, pools (Btrfs, ZFS, mdraid, LVM), shares (SMB, NFS, WebDAV,
+SFTP, iSCSI), users, snapshots and backups from a web interface. Every change it makes
+to the system is recorded and undone when it is removed; the data stays.
+
+%prep
+
+%build
+
+%install
+install -D -m 0755 %{SOURCE0} %{buildroot}%{_bindir}/haznedar
+install -D -m 0644 %{SOURCE1} %{buildroot}%{_mandir}/man8/haznedar.8.gz
+install -D -m 0644 %{SOURCE2} %{buildroot}%{_docdir}/haznedar/README.md
+install -D -m 0644 %{SOURCE3} %{buildroot}%{_licensedir}/haznedar/LICENSE
+
+%post
+@POSTINSTALL@
+
+%preun
+@PREREMOVE@
+
+%files
+%{_bindir}/haznedar
+%dir %{_docdir}/haznedar
+%dir %{_licensedir}/haznedar
+%{_mandir}/man8/haznedar.8.gz
+%doc %{_docdir}/haznedar/README.md
+%license %{_licensedir}/haznedar/LICENSE

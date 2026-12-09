@@ -47,16 +47,21 @@ All commands need root.
 Set
 .Nm
 up as a service: copy the binary to
-.Pa /usr/local/bin ,
-create the unit, open port 8421 when firewalld or ufw is active, start it and wait until the
+.Pa /usr/local/bin
+(not when it runs from
+.Pa /usr/bin ,
+where a .deb or .rpm package put it), create the unit, open port 8421 when firewalld or ufw is active, start it and wait until the
 web interface answers.
 Run again with a newer binary to upgrade.
 A first install that does not come up is undone completely.
 .It Cm serve
 Run the service in the foreground (systemd or OpenRC starts it).
-.It Cm uninstall Op Fl -yes
+.It Cm uninstall Op Fl -yes Op Fl -package
 Undo every change in the ledger, newest first, then remove
 .Pa /var/lib/haznedar .
+.Fl -package
+is what the removal script of the .deb and .rpm packages passes: then nothing is undone
+when that would need apt, dnf or zypper, which cannot run while they remove the package.
 Asks for confirmation unless
 .Fl -yes
 is given; when the answer is no, nothing is changed and the service keeps running.
@@ -144,6 +149,10 @@ The web certificate, self-signed on the first start.
 Replace both with your own and restart the service to use a real certificate.
 .It Pa /run/haznedar/haznedar.sock
 The command line's connection to the service (root only).
+.It Pa /usr/local/bin/haznedar , Pa /usr/bin/haznedar
+The program: installed by
+.Ql install.sh ,
+or by the .deb or .rpm package.
 .It Pa /etc/systemd/system/haznedar.service
 The service, when systemd is the init system.
 .It Pa /var/log/haznedar.log

@@ -193,7 +193,7 @@ func cli(ctx context.Context, stateDir, cmd string, args []string) error {
 	case "ledger":
 		return printJSON(a.Engine.Ledger.Records(nil))
 	case "uninstall":
-		return uninstall(ctx, a, stateDir, has("--yes"))
+		return uninstall(ctx, a, stateDir, has("--yes"), has("--package"))
 	}
 	usage()
 	return fmt.Errorf("unknown command %q", cmd)
@@ -212,8 +212,22 @@ func readPassword() (string, error) {
 // stopped for the uninstall is started again.
 var uninstallCancelled bool
 
-func uninstall(ctx context.Context, a *app.App, stateDir string, yes bool) error {
+// uninstall undoes every change. fromPackage is set by the removal scripts of the .deb and
+// .rpm packages: they run while the package manager holds its lock, so they stop before
+// undoing anything when that would need apt, dnf or zypper (see PackageRemovalBlockers).
+func uninstall(ctx context.Context, a *app.App, stateDir string, yes, fromPackage bool) error {
 	recs := a.Engine.Ledger.Records(nil)
+	if fromPackage {
+		if b := a.PackageRemovalBlockers(); len(b) > 0 {
+			uninstallCancelled = true
+			fmt.Fprintln(os.Stderr, "Haznedar set things up that the package manager cannot undo while it removes Haznedar:")
+			for _, x := range b {
+				fmt.Fprintln(os.Stderr, "  -", x)
+			}
+			fmt.Fprintln(os.Stderr, "Run sudo haznedar uninstall first (it undoes every change; pools and files stay), then remove the package again.")
+			return errors.New("the package was not removed; nothing was changed")
+		}
+	}
 	fmt.Printf("Haznedar will undo %d recorded changes. Pools, shares' files, users' data and encryption keys stay.\n", len(recs))
 	if !yes {
 		fmt.Print("Continue? [y/N] ")
@@ -240,6 +254,11 @@ func uninstall(ctx context.Context, a *app.App, stateDir string, yes bool) error
 		return fmt.Errorf("all changes were undone, but %s could not be removed: %w", stateDir, err)
 	}
 	_ = os.RemoveAll("/run/haznedar")
+	if self, _ := os.Executable(); self == app.PackagedPath && !fromPackage {
+		fmt.Println("All changes were undone. The program itself came from a package: remove it with")
+		fmt.Println("apt remove haznedar, dnf remove haznedar or zypper remove haznedar.")
+		return nil
+	}
 	fmt.Println("All changes were undone. Haznedar is removed.")
 	return nil
 }

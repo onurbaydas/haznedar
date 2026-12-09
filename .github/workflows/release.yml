@@ -19,9 +19,13 @@ jobs:
           node-version: 22
       - name: Build (glibc 2.28, in a container)
         run: go mod download && VERSION=${GITHUB_REF_NAME} scripts/release.sh
+      - name: Packages (.deb with dpkg-deb, .rpm with rpmbuild, in containers)
+        run: |
+          VERSION=${GITHUB_REF_NAME} scripts/packages.sh
+          cd dist && sha256sum haznedar-linux-* install.sh *.deb *.rpm > SHA256SUMS
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/haznedar-linux-* dist/install.sh dist/SHA256SUMS docs/man/haznedar.8 \
+          gh release create "$GITHUB_REF_NAME" dist/haznedar-linux-* dist/install.sh dist/*.deb dist/*.rpm dist/SHA256SUMS docs/man/haznedar.8 \
             --title "$GITHUB_REF_NAME" --generate-notes --verify-tag

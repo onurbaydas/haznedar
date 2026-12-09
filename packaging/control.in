@@ -1,0 +1,15 @@
+Package: haznedar
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: onurbaydas <41346713+onurbaydas@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: libc6 (>= 2.28), libpam0g
+Recommends: smartmontools
+Section: admin
+Priority: optional
+Homepage: https://github.com/onurbaydas/haznedar
+Description: Storage manager and NAS for the Linux you already run
+ Haznedar manages disks, pools (Btrfs, ZFS, mdraid, LVM), shares (SMB, NFS,
+ WebDAV, SFTP, iSCSI), users, snapshots and backups from a web interface.
+ Every change it makes to the system is recorded and undone when it is
+ removed; the data stays.

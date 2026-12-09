@@ -26,6 +26,7 @@ real (virtual) machine; the test that proves it is named next to it.
 | Directory services (AD, LDAP), UPS (NUT) | written; not run against a domain controller or a UPS | — |
 | Online demo (web UI with a pretend API, data captured from a lab VM and made anonymous), GitHub Pages, CodeQL, Scorecard, Prometheus alert rules (`contrib/`) | done | `npm run build:demo`, headless Chrome; `promtool check rules` in CI |
 | One-command install (`install.sh` → `haznedar install`, recorded in the ledger), release builds (glibc 2.28) | done; v0.1.0 published | e2e-install; real `curl … | sh` from GitHub on Debian 12 |
+| .deb and .rpm packages (program owned by the package, the rest by the ledger; removal refuses when it would need the package manager) | done; attached to releases from v0.3.0; no package repository yet (#29) | `scripts/packages.sh`; install, upgrade, removal and snapshot diff on Ubuntu 24.04, Debian 12, AlmaLinux 9, openSUSE Tumbleweed |
 
 ## Test log
 
@@ -57,6 +58,7 @@ real (virtual) machine; the test that proves it is named next to it.
 | 2026-12-08 | Ubuntu 24.04 | v0.2.0 from GitHub with the one-command installer; then a build with the cancel fix: uninstall cancelled (service running again, UI answers), uninstall confirmed | identical to the snapshot taken before the first feature test |
 | 2026-12-09 | Debian 13 (fresh cloud-image VM, open-iscsi added before the baseline as on the other VMs) | e2e-features btrfs, NO_WSD | 24/24, identical |
 | 2026-12-09 | Debian 13 cloud image under virt-install (docs/try-in-a-vm.md, steps 1–4 as written) | root password change at first login, v0.2.1 from GitHub, Btrfs RAID1 pool, user, share, SMB write from the desktop, uninstall, files still on the disks | works; the doc now says that Debian forces the password change, that the pool is not mounted after an uninstall, and that virt-install leaves a storage pool to remove |
+| 2026-12-09 | Ubuntu 24.04, Debian 12, AlmaLinux 9, openSUSE Tumbleweed: .deb / .rpm 0.3.0 and 0.3.1 | apt/dnf/zypper install (service answers, unit runs /usr/bin/haznedar), upgrade 0.3.0 → 0.3.1, removal with a pool + user + SMB share set up (refused, nothing changed, service running again), `haznedar uninstall` then removal; install.sh install then the package over it (copy in /usr/local/bin removed, install.sh refuses afterwards) | identical to the snapshot before the install on all four (Debian family after `purge --autoremove`) |
 
 e2e-install checks: install answers on :8421; web interface and CSP header served; API refuses
 without sign-in, with a wrong password and for non-admins; PAM sign-in of a real account in
@@ -268,6 +270,18 @@ Each decision: what, alternatives, why. Sources are linked where a fact was look
   /etc (and the account lists) around each install and first start, and on removal restores
   every file that is still exactly as the script left it. A file changed again since is left
   alone (it is someone else's change now).
+
+### D16 — Packages own the program; the ledger owns everything else
+The .deb and .rpm contain only `/usr/bin/haznedar`, the man page and documentation. Their
+post-install script runs `haznedar install`, which sees that it runs from `/usr/bin`, does not copy
+itself, and records the PAM file, the unit and the port as before (and removes a copy install.sh
+made earlier). The pre-removal script runs `haznedar uninstall --package`. dpkg and rpm hold their
+lock while those scripts run, so apt, dnf and zypper cannot be called from them: when the ledger
+holds packages Haznedar installed, or settings of features, the removal stops before changing
+anything and says to run `haznedar uninstall` first. `smartmontools` is a recommended package
+instead of a ledger change for the same reason. Built with dpkg-deb (Debian 12) and rpmbuild
+(AlmaLinux 8) in containers, without third-party packaging tools. Not done: a signed apt/dnf
+repository (needs a signing key and hosting decided by the maintainer, #29).
 
 ### D12 — Haznedar installs itself through its own ledger
 `haznedar install` copies the program to /usr/local/bin (no package manager writes there), writes
