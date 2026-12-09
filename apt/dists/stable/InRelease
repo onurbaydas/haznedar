@@ -1,0 +1,39 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Architectures: amd64
+Codename: stable
+Components: main
+Date: Wed, 09 Dec 2026 18:28:34 +0000
+Description: Haznedar packages
+Label: Haznedar
+Origin: Haznedar
+Suite: stable
+MD5Sum:
+ d56c523b36bc68bd50623d966f5e4dcb              961 main/binary-amd64/Packages
+ 587314730f5a15a30b9ed7853f371f7f              677 main/binary-amd64/Packages.gz
+SHA1:
+ e81602e7dc6d606088706f35454f1279c1e78d5a              961 main/binary-amd64/Packages
+ e3a922a1ccdb2570d26a1d76d8b07e08716081a5              677 main/binary-amd64/Packages.gz
+SHA256:
+ 80b54ac221ee09ddef72a2573dc4bf211f917ade8ca0d1d84cb98973434c4fc6              961 main/binary-amd64/Packages
+ ef54e931762ac961bb531970aa39b99c62abce8477a94542f61c580d8b0efc10              677 main/binary-amd64/Packages.gz
+SHA512:
+ 09c560db7567497683bac6cf4906e88a03e64668782aa46802ec80258f4a569160fc8d9cf8f0b0a8288104b02fdc378f1c246c217b1d3f034f210bf48181e77c              961 main/binary-amd64/Packages
+ 9769177b4bc2257bea79160e185e9d510a1082364c32a46d453843f291051fa5ff56bd03ebccbf515a3b98fc3ea08493844bb117d869b47d1a95d604b14945e8              677 main/binary-amd64/Packages.gz
+-----BEGIN PGP SIGNATURE-----
+
+iQIzBAEBCgAdFiEEX2SylmTXr0J/QjTVnCBcgkh1MwYFAmsZndIACgkQnCBcgkh1
+MwY5CBAAoHyWDdgFghzj6ycCP6K428MMG4asDDx7e4dJHNIgKzSr3neDVfy20MYW
+8hkP8ByZdcoX5abUvMfb16dmxSYQjOQltCBgWzWJNF63QBpnkfRe0KcEUlbGLjTA
+gwPfJMaLqywY8EP5jyCloD3jKYC5KtsbsSaAHP09pOO8sB4HJ4wBvCV5ETGki0TX
+7rGXpWkeTAnaLRv83hD+HcEdo/eOk1aBBRgJx8eC+wopAIAVsZlx9xwaIRKrqRFa
+LeNpalUjKzpO420gXRM7U2+QZnfknw5hWK3xZtaVNgZ5Ef9lTYDNDR9JVa0+RT15
+3qv/2RZ934+FfBzajXatKIJH3HgoEC925LXykqiNk2+8dsa1A64an2Anr3A/rWsS
+wsW6yNS3U5iTewZaoJZc4cAmP/3Ux25bEcaRbnJL6kA3tgujHrv/Ihhs8pe6695r
+FcIWORNNjiDo5ho5LjJ5u9qel9eIAlfhc+gjpRRVT0kxnHlQw3pmd1haMqaNrTO3
+2EMBdiSGFcmvOvb0YNLhvWJKZP25dSEjR1A5qAv0vakRwPkB9HIOVoIdS21BmdTf
+lEz7Ur0phKQMHIhHsxucrfvAoHsoPJxVpUhZLGQeE5FECts9gcxyltJP/DJPd1Tf
+3vwVsmvWk1pQHPRq3tcjfvt1IxLJ7KjTLRlbE/NI9QKlTSrPeRM=
+=g/vo
+-----END PGP SIGNATURE-----

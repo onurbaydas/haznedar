@@ -1,0 +1,20 @@
+Architectures: amd64
+Codename: stable
+Components: main
+Date: Wed, 09 Dec 2026 18:28:34 +0000
+Description: Haznedar packages
+Label: Haznedar
+Origin: Haznedar
+Suite: stable
+MD5Sum:
+ d56c523b36bc68bd50623d966f5e4dcb              961 main/binary-amd64/Packages
+ 587314730f5a15a30b9ed7853f371f7f              677 main/binary-amd64/Packages.gz
+SHA1:
+ e81602e7dc6d606088706f35454f1279c1e78d5a              961 main/binary-amd64/Packages
+ e3a922a1ccdb2570d26a1d76d8b07e08716081a5              677 main/binary-amd64/Packages.gz
+SHA256:
+ 80b54ac221ee09ddef72a2573dc4bf211f917ade8ca0d1d84cb98973434c4fc6              961 main/binary-amd64/Packages
+ ef54e931762ac961bb531970aa39b99c62abce8477a94542f61c580d8b0efc10              677 main/binary-amd64/Packages.gz
+SHA512:
+ 09c560db7567497683bac6cf4906e88a03e64668782aa46802ec80258f4a569160fc8d9cf8f0b0a8288104b02fdc378f1c246c217b1d3f034f210bf48181e77c              961 main/binary-amd64/Packages
+ 9769177b4bc2257bea79160e185e9d510a1082364c32a46d453843f291051fa5ff56bd03ebccbf515a3b98fc3ea08493844bb117d869b47d1a95d604b14945e8              677 main/binary-amd64/Packages.gz
