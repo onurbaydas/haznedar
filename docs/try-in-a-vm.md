@@ -32,7 +32,9 @@ your home folder and `qemu:///system` cannot read them, move the folder to
 ## 2. Install Haznedar inside it
 
 Open the console (`virsh --connect qemu:///system console haznedar-try`, leave with `Ctrl+]`),
-sign in as `root` with the generated password, then:
+sign in as `root` with the generated password (press Enter once if no login prompt shows).
+Debian asks you to change it right away: type the generated one again, then a new one of
+your own, which is also what you sign in to Haznedar with. Then:
 
 ```sh
 apt-get update && apt-get install -y curl
@@ -54,13 +56,22 @@ Uninstalling first shows what Haznedar puts back:
 haznedar uninstall     # inside the VM: every change undone, pools and files kept
 ```
 
-Then remove the VM and its disks from your desktop:
+The pool is no longer mounted after that (its mount unit was Haznedar's), but its files are
+still on the disks. To see them: `mount -o ro /dev/vdb /mnt && ls /mnt` for Btrfs, or
+`zpool import <pool>` for ZFS.
+
+Then remove the VM, its disks and the storage pool `virt-install` made for the folder:
 
 ```sh
 virsh --connect qemu:///system destroy haznedar-try
 virsh --connect qemu:///system undefine haznedar-try
+virsh --connect qemu:///system pool-destroy haznedar-try
+virsh --connect qemu:///system pool-undefine haznedar-try
 rm -r ~/haznedar-try
 ```
+
+<sub>These steps were last run end to end on 2026-12-09 (Fedora 44 desktop, virt-install 5.1,
+Debian 13 cloud image, Haznedar v0.2.1).</sub>
 
 ## From a clone of the repository
 

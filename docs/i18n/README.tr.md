@@ -49,7 +49,7 @@ kalır.
 
 > **Durum: 0.2, erken aşama.** [docs/features.md](../features.md) dosyasında "bitti" olarak
 > listelenen her özellik, gerçek sanal makinelerdeki uçtan uca testlerimizi geçiyor: kurulum
-> testi dokuz sistemde, özellik testi bunların sekizinde. Kaldırmanın ardından sistem önceki
+> ve özellik testleri dokuz sistemde. Kaldırmanın ardından sistem önceki
 > hâliyle birebir aynı: paketler, `/etc` altındaki her dosya (hash ile), birimler, servisler,
 > bağlamalar, güvenlik duvarı, hesaplar. Henüz pek çok gerçek NAS cihazında çalışmadı. Önce boş
 > bir makinede ya da sanal makinede deneyin, neyin bozulduğunu

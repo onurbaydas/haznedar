@@ -60,3 +60,6 @@ program and state directory are removed.
 What stays, always: your pools and every file on them, snapshots, the accounts' data, and the
 encryption keys in `/etc/haznedar/keys` (without them encrypted pools could not be opened again).
 Packages that you started to use yourself in the meantime are kept too, and the uninstall says so.
+Pools are no longer mounted afterwards, because their mount units were Haznedar's: import or
+mount them again with the file system's own tools (`zpool import`, `mount`, `mdadm --assemble`),
+or install Haznedar again and adopt them (adopting is written but not yet tested on a VM, see #22).

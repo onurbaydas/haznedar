@@ -22,7 +22,7 @@ real (virtual) machine; the test that proves it is named next to it.
 | Monitoring: open problems, e-mail/ntfy/Gotify/Slack/Discord/JSON alerts with reminders and resolutions, scheduled SMART self-tests and scrubs (system schedules detected), Prometheus metrics | done | `go test ./internal/monitor`; `dev/lab/e2e-monitor.sh` |
 | Brand: logo, colours (smoke + green, WCAG AA contrast checked) | done | `docs/brand/` |
 | Documentation (install, usage, support matrix, architecture, features, security policy, contributing) | done | `docs/` |
-| Pool disk changes, adopt, quotas, replication, backup, cloud sync, WebDAV, SFTP, FTP/FTPS, S3, iSCSI, discovery, DLNA, settings export/import, audit log; web pages for all of them | done on Ubuntu 24.04 and 26.04, Rocky 10 (ZFS), Debian 12, Fedora 44, openSUSE Tumbleweed, Arch (Btrfs), AlmaLinux 9 (mdadm + XFS); what is not yet run on a VM is listed in `docs/features.md` | `dev/lab/e2e-features.sh <vm> zfs|btrfs|mdraid` |
+| Pool disk changes, adopt, quotas, replication, backup, cloud sync, WebDAV, SFTP, FTP/FTPS, S3, iSCSI, discovery, DLNA, settings export/import, audit log; web pages for all of them | done on Ubuntu 24.04 and 26.04, Rocky 10 (ZFS), Debian 12 and 13, Fedora 44, openSUSE Tumbleweed, Arch (Btrfs), AlmaLinux 9 (mdadm + XFS); what is not yet run on a VM is listed in `docs/features.md` | `dev/lab/e2e-features.sh <vm> zfs|btrfs|mdraid` |
 | Directory services (AD, LDAP), UPS (NUT) | written; not run against a domain controller or a UPS | — |
 | Online demo (web UI with a pretend API, data captured from a lab VM and made anonymous), GitHub Pages, CodeQL, Scorecard, Prometheus alert rules (`contrib/`) | done | `npm run build:demo`, headless Chrome; `promtool check rules` in CI |
 | One-command install (`install.sh` → `haznedar install`, recorded in the ledger), release builds (glibc 2.28) | done; v0.1.0 published | e2e-install; real `curl … | sh` from GitHub on Debian 12 |
@@ -55,6 +55,8 @@ real (virtual) machine; the test that proves it is named next to it.
 | 2026-12-08 | Rocky Linux 10 (ZFS mirror from the OpenZFS kmod repository, SELinux enforcing) | e2e-features zfs (no wsdd on RHEL) | all pass, identical (after the zfs.repo fix below) |
 | 2026-12-08 | Arch Linux (Btrfs raid1) | e2e-features btrfs; SFTP refused with the reason (pam_shells), iSCSI refused (targetcli only in the AUR), DLNA refused until the system is updated (D10) | all pass, identical |
 | 2026-12-08 | Ubuntu 24.04 | v0.2.0 from GitHub with the one-command installer; then a build with the cancel fix: uninstall cancelled (service running again, UI answers), uninstall confirmed | identical to the snapshot taken before the first feature test |
+| 2026-12-09 | Debian 13 (fresh cloud-image VM, open-iscsi added before the baseline as on the other VMs) | e2e-features btrfs, NO_WSD | 24/24, identical |
+| 2026-12-09 | Debian 13 cloud image under virt-install (docs/try-in-a-vm.md, steps 1–4 as written) | root password change at first login, v0.2.1 from GitHub, Btrfs RAID1 pool, user, share, SMB write from the desktop, uninstall, files still on the disks | works; the doc now says that Debian forces the password change, that the pool is not mounted after an uninstall, and that virt-install leaves a storage pool to remove |
 
 e2e-install checks: install answers on :8421; web interface and CSP header served; API refuses
 without sign-in, with a wrong password and for non-admins; PAM sign-in of a real account in
@@ -185,6 +187,14 @@ intact on the pool.
 - `haznedar uninstall` stopped the service before asking for confirmation, and an answer of
   "no" left it stopped (found trying v0.2.0 on Ubuntu 24.04). A cancelled uninstall now starts
   the service again.
+- Lab: the host went to sleep for 17 hours in the middle of two runs. After the wake-up the
+  guests' clocks jumped ahead, so a running `apt-get install samba` hit the 30-minute command
+  limit (exit -1) and sessions had expired. Not a Haznedar bug; worth knowing: the next user
+  creation after that installed samba normally, and the ledger was consistent.
+- Lab: a Debian 13 uninstall comparison showed a new kernel and `apt-listchanges.timer`
+  disabled; both came from Debian (unattended-upgrades, and apt-listchanges turning off its own
+  initialisation timer), not from Haznedar.
+- Phones: wide tables made pages wider than the screen; they now scroll inside their panel.
 
 ## Decisions
 

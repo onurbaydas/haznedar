@@ -32,11 +32,14 @@ implemented and passed on real VMs ([support](support.md), [progress](../PROGRES
 | Media | DLNA (MiniDLNA) with read-only access to chosen shares |
 | Operations | settings export/import (secrets optional), audit log of sign-ins and every change (CSV export) |
 
+The features from "Pool changes" on pass end to end (`dev/lab/e2e-features.sh`) on all nine
+tested systems: Debian 12 and 13, Ubuntu 24.04 and 26.04, Fedora 44, Rocky 10, AlmaLinux 9,
+Arch and openSUSE Tumbleweed.
+
 ## In progress, in this order
 
 | Area | Plan |
 |---|---|
-| Tested everywhere | the features from "Pool changes" on pass end to end (`dev/lab/e2e-features.sh`) on Ubuntu 24.04 and 26.04, Debian 12, Fedora 44, Rocky 10, openSUSE Tumbleweed, AlmaLinux 9 and Arch; Debian 13 (it runs the demo) follows |
 | Written, not yet run on a VM | mdadm grow and replace, Btrfs replace and profile conversion, LVM disk changes, growing file systems; adopting existing pools; ext4 quotas; replication to another server over SSH; restic and rclone with remote back ends other than S3; iSCSI on LVM thin volumes, CHAP |
 | Directory and UPS on real infrastructure | AD join and LDAP are written and their configuration is checked, but they have not been run against a real domain controller; NUT was not run against a UPS (no hardware in the lab) |
 | Project quotas | ext4/XFS project quotas, so a share on such a pool gets a hard size limit |

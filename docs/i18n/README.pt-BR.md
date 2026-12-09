@@ -44,7 +44,7 @@ Português ·
 
 A maioria dos sistemas NAS quer *ser* o seu sistema operacional: você reinstala a máquina e entrega a ele. O Haznedar é um programa que você instala no Debian, Ubuntu, Fedora, Rocky, Alma, Arch ou openSUSE que já tem. Ele instala só o que um recurso precisa, pelo gerenciador de pacotes do sistema, e anota cada arquivo, pacote, serviço e ajuste que toca. `haznedar uninstall` desfaz tudo; seus pools e arquivos ficam.
 
-> **Estado: 0.2, inicial.** Cada recurso marcado como pronto em [docs/features.md](../features.md) passa nos nossos testes de ponta a ponta em VMs reais: o teste de instalação em nove sistemas e o de recursos em oito deles. Depois da desinstalação, ficam idênticos a antes. Teste primeiro em uma máquina reserva ou VM e conte o que falhou em [#5](https://github.com/onurbaydas/haznedar/issues/5).
+> **Estado: 0.2, inicial.** Cada recurso marcado como pronto em [docs/features.md](../features.md) passa nos nossos testes de ponta a ponta em VMs reais: os testes de instalação e de recursos em nove sistemas. Depois da desinstalação, ficam idênticos a antes. Teste primeiro em uma máquina reserva ou VM e conte o que falhou em [#5](https://github.com/onurbaydas/haznedar/issues/5).
 
 ## Teste em 30 segundos
 

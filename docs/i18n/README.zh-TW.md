@@ -44,7 +44,7 @@
 
 大多數 NAS 系統都想*成為*你的作業系統：你得重灌機器，再把它交出去。Haznedar 是一個程式，裝在你已有的 Debian、Ubuntu、Fedora、Rocky、Alma、Arch 或 openSUSE 上。它只透過系統內建的套件管理員安裝某項功能所需的東西，並記下它動過的每個檔案、套件、服務和設定。`haznedar uninstall` 會把這些全部復原；你的儲存池和檔案保持不變。
 
-> **狀態：0.2，早期版本。** [docs/features.md](../features.md) 中標為完成的每項功能，都通過了我們在真實虛擬機上的端對端測試：安裝測試涵蓋九個系統，功能測試涵蓋其中八個。解除安裝後，系統與之前完全一致。請先在備用機器或虛擬機上試用，並在 [#5](https://github.com/onurbaydas/haznedar/issues/5) 告訴我們哪裡出了問題。
+> **狀態：0.2，早期版本。** [docs/features.md](../features.md) 中標為完成的每項功能，都通過了我們在真實虛擬機上的端對端測試：安裝測試和功能測試都涵蓋九個系統。解除安裝後，系統與之前完全一致。請先在備用機器或虛擬機上試用，並在 [#5](https://github.com/onurbaydas/haznedar/issues/5) 告訴我們哪裡出了問題。
 
 ## 30 秒試用
 
