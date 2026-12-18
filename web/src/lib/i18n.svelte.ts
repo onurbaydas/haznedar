@@ -1,9 +1,14 @@
 // UI language. Write every string as t('English text'), with {name} placeholders for values;
 // translations live in locales/<lang>.ts keyed by the English text.
 import { tr } from './locales/tr'
+import { ptBR } from './locales/pt-BR'
 
-const dictionaries: Record<string, Record<string, string>> = { tr }
-export const languages = [{ id: 'en', name: 'English' }, { id: 'tr', name: 'Türkçe' }]
+const dictionaries: Record<string, Record<string, string>> = { tr, 'pt-BR': ptBR }
+export const languages = [
+  { id: 'en', name: 'English' },
+  { id: 'tr', name: 'Türkçe' },
+  { id: 'pt-BR', name: 'Português do Brasil' },
+]
 
 function initial(): string {
   const saved = localStorage.getItem('hz-lang')

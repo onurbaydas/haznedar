@@ -128,7 +128,7 @@ SMART health, scheduled self-tests and scrubs, alerts by e-mail, ntfy, Gotify, S
 </td>
 <td valign="top">
 <h3>🌗 Plain words, light or dark</h3>
-Written for people who have never set up a server, with every detail one click deeper. English and Turkish, light and dark, a CLI and a REST API with tokens; sign-in with your Linux accounts and optional two-step sign-in.
+Written for people who have never set up a server, with every detail one click deeper. The web interface is available in English, Turkish, and partial Brazilian Portuguese, with light and dark themes. A CLI and REST API with tokens are available too. Sign in with your Linux account and optionally turn on two-step sign-in.
 <br><br><img src="docs/assets/screenshots/storage-dark.png" alt="Storage in the dark theme">
 </td>
 </tr>
