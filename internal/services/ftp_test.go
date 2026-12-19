@@ -137,3 +137,14 @@ func TestSFTPShellNotNeeded(t *testing.T) {
 		t.Fatalf("%+v %q", res, r.Calls)
 	}
 }
+
+func TestNSSWithSSS(t *testing.T) {
+	in := "# comment\npasswd:         files systemd\ngroup:          files systemd\nshadow:         files\nhosts: files dns\n"
+	want := "# comment\npasswd:         files systemd sss\ngroup:          files systemd sss\nshadow:         files\nhosts: files dns\n"
+	if got := NSSWithSSS(in); got != want {
+		t.Fatalf("%q", got)
+	}
+	if got := NSSWithSSS(want); got != want {
+		t.Fatalf("added twice: %q", got)
+	}
+}
