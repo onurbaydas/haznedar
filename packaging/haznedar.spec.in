@@ -10,6 +10,9 @@ Source0:        haznedar
 Source1:        haznedar.8.gz
 Source2:        README.md
 Source3:        LICENSE
+Source4:        haznedar.bash
+Source5:        haznedar.zsh
+Source6:        haznedar.fish
 Requires:       glibc >= 2.28
 Recommends:     smartmontools
 
@@ -25,8 +28,21 @@ to the system is recorded and undone when it is removed; the data stays.
 %install
 install -D -m 0755 %{SOURCE0} %{buildroot}%{_bindir}/haznedar
 install -D -m 0644 %{SOURCE1} %{buildroot}%{_mandir}/man8/haznedar.8.gz
+# Shared with the shells' own packages, so they go when nothing else uses them.
+%dir %{_datadir}/bash-completion
+%dir %{_datadir}/bash-completion/completions
+%dir %{_datadir}/zsh
+%dir %{_datadir}/zsh/site-functions
+%dir %{_datadir}/fish
+%dir %{_datadir}/fish/vendor_completions.d
+%{_datadir}/bash-completion/completions/haznedar
+%{_datadir}/zsh/site-functions/_haznedar
+%{_datadir}/fish/vendor_completions.d/haznedar.fish
 install -D -m 0644 %{SOURCE2} %{buildroot}%{_docdir}/haznedar/README.md
 install -D -m 0644 %{SOURCE3} %{buildroot}%{_licensedir}/haznedar/LICENSE
+install -D -m 0644 %{SOURCE4} %{buildroot}%{_datadir}/bash-completion/completions/haznedar
+install -D -m 0644 %{SOURCE5} %{buildroot}%{_datadir}/zsh/site-functions/_haznedar
+install -D -m 0644 %{SOURCE6} %{buildroot}%{_datadir}/fish/vendor_completions.d/haznedar.fish
 
 %post
 @POSTINSTALL@
@@ -39,5 +55,15 @@ install -D -m 0644 %{SOURCE3} %{buildroot}%{_licensedir}/haznedar/LICENSE
 %dir %{_docdir}/haznedar
 %dir %{_licensedir}/haznedar
 %{_mandir}/man8/haznedar.8.gz
+# Shared with the shells' own packages, so they go when nothing else uses them.
+%dir %{_datadir}/bash-completion
+%dir %{_datadir}/bash-completion/completions
+%dir %{_datadir}/zsh
+%dir %{_datadir}/zsh/site-functions
+%dir %{_datadir}/fish
+%dir %{_datadir}/fish/vendor_completions.d
+%{_datadir}/bash-completion/completions/haznedar
+%{_datadir}/zsh/site-functions/_haznedar
+%{_datadir}/fish/vendor_completions.d/haznedar.fish
 %doc %{_docdir}/haznedar/README.md
 %license %{_licensedir}/haznedar/LICENSE

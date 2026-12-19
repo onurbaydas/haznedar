@@ -68,6 +68,10 @@ is given; when the answer is no, nothing is changed and the service keeps runnin
 Files changed by hand after
 .Nm
 wrote them are left as they are and listed.
+.It Cm completion Cm bash | zsh | fish
+Print a completion script for the shell.
+The packages install them; otherwise, for bash:
+.Dl haznedar completion bash > /etc/bash_completion.d/haznedar
 .It Cm info
 What
 .Nm

@@ -53,6 +53,7 @@ Usage: haznedar <command> [arguments]
   jobs                     recent jobs
   ledger                   every change Haznedar made to this system
   uninstall [--yes]        undo every change Haznedar made (your data stays)
+  completion bash|zsh|fish print a shell completion script
   version
 
 More commands (each is one API call, the same as the web UI makes):
@@ -81,6 +82,12 @@ func main() {
 		err = install(ctx, stateDir)
 	case "webdav":
 		err = serveWebDAV(ctx, stateDir)
+	case "completion":
+		shell := ""
+		if len(args) > 0 {
+			shell = args[0]
+		}
+		err = completion(os.Stdout, shell)
 	case "version", "--version":
 		fmt.Println("haznedar", app.Version)
 	case "help", "-h", "--help":

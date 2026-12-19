@@ -49,7 +49,8 @@ sudo zypper install ./haznedar-<version>-1.x86_64.rpm   # openSUSE
 
 How the work is divided between the package and Haznedar's ledger:
 
-- The package owns the program (`/usr/bin/haznedar`), the man page and the documentation. It
+- The package owns the program (`/usr/bin/haznedar`), the man page, the documentation and the
+  bash, zsh and fish completions. It
   recommends `smartmontools`, which apt, dnf and zypper install by default.
 - After installing or upgrading, the package runs `haznedar install`. That sets up the PAM file, the
   service and the firewall port exactly as above, recorded in the ledger, and starts the service.
@@ -152,6 +153,18 @@ no public authority signed it. To use your own certificate, replace both files (
 `serve -tls off -listen 127.0.0.1:8421` through a systemd drop-in (`systemctl edit haznedar`). The
 session cookie is always marked `Secure`, so the browser must reach Haznedar over HTTPS: directly,
 or through the proxy. Plain `http://` sign-ins do not stay signed in.
+
+## Shell completion
+
+The packages install completions for bash, zsh and fish. After `install.sh`, print one and put
+it where your shell looks (it is not recorded in the ledger, so remove it yourself when you
+remove Haznedar):
+
+```sh
+haznedar completion bash | sudo tee /etc/bash_completion.d/haznedar >/dev/null
+haznedar completion zsh  > "${fpath[1]}/_haznedar"
+haznedar completion fish > ~/.config/fish/completions/haznedar.fish
+```
 
 ## Upgrading
 
