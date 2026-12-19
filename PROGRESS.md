@@ -78,6 +78,7 @@ real (virtual) machine; the test that proves it is named next to it.
 | 2026-12-19 | AlmaLinux 8 (.rpm), Ubuntu 22.04 (.deb), Arch (AUR) | v0.3.1 packages: install, web interface answers, completion files in place, `haznedar uninstall`, package removal; the PKGBUILD with the release's checksums through makepkg | identical on all three (the first v0.3.1 build had failed: the rpm spec listed the completion files under %install; fixed, and CI now builds both packages) |
 | 2026-12-19 | Alpine Linux 3.25 (tiny cloud image, OpenRC, musl) | e2e-install with the musl build: ZFS mirror (zfs-virt), sign-in with a system account (/etc/shadow), user, share, SMB, reboot, uninstall | 18/18, identical (after the fixes below) |
 | 2026-12-19 | Alpine Linux 3.25 | e2e-basic: Btrfs raid1, then mdadm RAID 5 + ext4 (OpenRC mount scripts) | all pass on both, identical, share files intact |
+| 2026-12-19 | Alpine Linux 3.25 | v0.3.2 from GitHub: `curl -fsSL …/releases/latest/download/install.sh \| sh` picks the musl build, service started, web interface answers, `haznedar uninstall` | works, nothing left |
 
 e2e-install checks: install answers on :8421; web interface and CSP header served; API refuses
 without sign-in, with a wrong password and for non-admins; PAM sign-in of a real account in
