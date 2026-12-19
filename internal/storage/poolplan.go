@@ -109,7 +109,8 @@ func CreatePoolPlan(h *platform.Host, req PoolRequest, out *Pool) engine.Plan {
 		add("Partition the disk", "one GPT partition over the whole disk (sfdisk)", func(ctx context.Context, tx *engine.Tx) error {
 			return singlePartition(ctx, tx, disks[0], out)
 		})
-		addEncryptAndFS(add, req, out, func() []string { return []string{out.Array} })
+		// The partition singlePartition made (out.Array is for RAID arrays, empty here).
+		addEncryptAndFS(add, req, out, func() []string { return []string{out.Device} })
 	case TypeBtrfs:
 		if req.Encrypt {
 			add("Encrypt the disks", "LUKS2 on each disk", func(ctx context.Context, tx *engine.Tx) error {
