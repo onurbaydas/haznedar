@@ -10,6 +10,8 @@
 # ZFS (Ubuntu, Debian): a spare in and out, a 3-way mirror and back, quotas per share, zfs send.
 # Btrfs: a device added and removed again, btrfs send. mdraid: a spare in and out, user quotas
 # on XFS or ext4, no replication. iSCSI volumes are zvols on ZFS and files elsewhere.
+# Set NO_RESTIC_RCLONE=1 where restic and rclone are not packaged (RHEL 8 family: not in EPEL 8):
+# the backup must then be refused with the reason, and S3 is checked without a cloud sync.
 # Set NO_WSD=1 where the distribution has no wsdd (Debian 13, RHEL family), NO_DLNA=1 where it
 # has no minidlna and NO_ISCSI=1 where targetcli is not packaged (Arch): those must be refused
 # with the reason. Where sshd's PAM checks /etc/shells (Arch), SFTP users get the SFTP-only shell.
@@ -81,6 +83,8 @@ mdraid)
 	H "haznedar pool-create '{\"name\":\"data\",\"type\":\"mdraid\",\"layout\":\"raid1\",\"fs\":\"$FS\",\"disks\":[\"vdb\",\"vdc\"]}'" >/dev/null || fail "pool"
 	H "haznedar pool-disks data '{\"action\":\"spare\",\"disks\":[\"vdd\"],\"eraseConfirm\":[\"vdd\"]}'" >/dev/null || fail "add spare"
 	H 'cat /proc/mdstat' | grep -q 'vdd[0-9]*\[[0-9]*\](S)' && pass "hot spare added" || fail "no spare: $(H 'cat /proc/mdstat')"
+	# Haznedar refuses disk changes while the new array still resyncs: wait for it.
+	for _ in $(seq 1 120); do H 'grep -qE "resync|recovery" /proc/mdstat' || break; sleep 5; done
 	H "haznedar pool-disks data '{\"action\":\"remove\",\"member\":\"$(member vdd)\"}'" >/dev/null || fail "remove spare"
 	H 'cat /proc/mdstat' | grep -q vdd && fail "vdd still in the array" || pass "spare removed"
 	H 'mdadm --examine /dev/vdd' >/dev/null 2>&1 && fail "vdd still has an md label" || pass "removed disk is clean"
@@ -137,11 +141,17 @@ esac
 
 step "restic backup and restore"
 H "haznedar task-save '{\"id\":\"bak1\",\"name\":\"docs backup\",\"kind\":\"backup\",\"share\":\"docs\",\"enabled\":true,\"schedule\":{\"every\":\"daily\",\"hour\":3,\"minute\":0},\"backup\":{\"repository\":\"/root/restic-repo\",\"password\":\"Backup-Passw0rd\",\"keep\":{\"daily\":7}}}'" >/dev/null || fail "backup task"
+if [ -n "${NO_RESTIC_RCLONE:-}" ]; then
+	H 'haznedar task-run bak1' >/dev/null 2>&1 || true
+	sleep 10
+	H 'haznedar tasks' | grep -q "not packaged" && pass "backup refused with the reason" || fail "backup: $(H 'haznedar tasks')"
+else
 H 'haznedar task-run bak1' >/dev/null && wait_task bak1 && pass "backup ran" || fail "backup"
 SNAP=$(H 'haznedar backups bak1' | js "d[0]['id']")
 H "haznedar backup-restore bak1 $SNAP" >/dev/null || fail "restore"
 sleep 5
 H "find $DOCS -path '*restored-*' -name services.txt | grep -q ." && pass "restored into the share" || fail "nothing restored"
+fi
 
 step "WebDAV"
 H "haznedar service-set webdav '{\"enabled\":true,\"settings\":{\"shares\":[\"docs\"]}}'" >/dev/null || fail "webdav on"
@@ -171,11 +181,13 @@ rm -f "$ASK"
 step "S3 (Versity Gateway) used through rclone by a cloud sync task"
 H "haznedar service-set s3 '{\"enabled\":true,\"settings\":{\"share\":\"objects\",\"accessKey\":\"labaccesskey1\",\"secretKey\":\"labsecretkey1234567890\"}}'" >/dev/null || fail "s3 on"
 H 'systemctl is-active haznedar-s3' | grep -q active && pass "S3 service running" || fail "S3 not running: $(H 'journalctl -u haznedar-s3 -n 20 --no-pager')"
+if [ -z "${NO_RESTIC_RCLONE:-}" ]; then
 H "haznedar cloud-save '{\"name\":\"local-s3\",\"type\":\"s3\",\"settings\":{\"provider\":\"Other\",\"access_key_id\":\"labaccesskey1\",\"secret_access_key\":\"labsecretkey1234567890\",\"endpoint\":\"https://127.0.0.1:9000\",\"skip_tls_verify\":\"true\"}}'" >/dev/null || fail "cloud account"
 H "haznedar task-save '{\"id\":\"sync1\",\"name\":\"docs to s3\",\"kind\":\"sync\",\"share\":\"docs\",\"enabled\":true,\"schedule\":{\"every\":\"manual\"},\"sync\":{\"remote\":\"local-s3\",\"path\":\"bucket1/docs\",\"direction\":\"push\",\"mode\":\"copy\"}}'" >/dev/null || fail "sync task"
 H 'haznedar task-run sync1' >/dev/null && wait_task sync1 2>/dev/null && pass "cloud sync ran" || fail "cloud sync"
 OBJ=$(H 'haznedar shares' | js "[s for s in d if s['name']=='objects'][0]['path']")
 H "test -f $OBJ/bucket1/docs/dav.txt" && pass "objects arrived through S3" || fail "no objects in $OBJ"
+fi
 
 step "discovery and DLNA"
 WSD=true; [ -n "${NO_WSD:-}" ] && WSD=false
@@ -221,9 +233,9 @@ H 'haznedar audit' | grep -q 'PUT /api/v1/services/webdav' && pass "changes in t
 step "clean up and uninstall"
 SVCS="discovery s3 ftp webdav"; [ -z "${NO_DLNA:-}" ] && SVCS="dlna $SVCS"; SVCS="$SVCS sftp"
 for s in $SVCS; do H "haznedar service-set $s '{\"enabled\":false}'" >/dev/null || fail "turn off $s"; done
-TL="sync1 bak1"; [ "$TASKS" = 3 ] && TL="$TL rep1"
+TL="sync1 bak1"; [ -n "${NO_RESTIC_RCLONE:-}" ] && TL="bak1"; [ "$TASKS" = 3 ] && TL="$TL rep1"
 for t in $TL; do H "haznedar task-delete $t" >/dev/null || fail "delete task $t"; done
-H 'haznedar cloud-delete local-s3' >/dev/null || fail "delete cloud account"
+[ -n "${NO_RESTIC_RCLONE:-}" ] || H 'haznedar cloud-delete local-s3' >/dev/null || fail "delete cloud account"
 H 'rm -rf /root/restic-repo'
 H 'haznedar share-delete docs --delete-data; haznedar share-delete objects --delete-data' >/dev/null || true
 H 'haznedar pool-remove data --destroy' >/dev/null || fail "pool destroy"

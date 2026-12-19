@@ -45,7 +45,7 @@ func (a *App) InstallPlan(binary []byte) engine.Plan {
 	if binary == nil {
 		program = PackagedPath
 	}
-	if _, ok := platform.Spec(platform.PkgSmart, h.OS.Family); ok && h.Pkgs != nil && binary != nil {
+	if _, ok := platform.SpecFor(platform.PkgSmart, h.OS); ok && h.Pkgs != nil && binary != nil {
 		add("Install the disk health tools", "smartmontools (smartctl)", func(ctx context.Context, tx *engine.Tx) error {
 			return tx.NeedPackages(ctx, platform.PkgSmart)
 		})

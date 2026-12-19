@@ -396,7 +396,7 @@ func (t *Tx) NeedPackages(ctx context.Context, pkgs ...platform.Pkg) error {
 		return fmt.Errorf("this system has no supported package manager (%s)", h.OS.Pretty)
 	}
 	for _, p := range pkgs {
-		spec, ok := platform.Spec(p, h.OS.Family)
+		spec, ok := platform.SpecFor(p, h.OS)
 		if !ok {
 			msg := fmt.Sprintf("%s is not available on %s", p, h.OS.Pretty)
 			if spec.Note != "" {

@@ -12,9 +12,8 @@ type Feature struct {
 // Features lists every capability with its availability here, so the UI can show what this
 // system can do and explain the rest instead of hiding it.
 func (a *App) Features() []Feature {
-	f := a.Host.OS.Family
 	pkg := func(id string, p platform.Pkg) Feature {
-		spec, ok := platform.Spec(p, f)
+		spec, ok := platform.SpecFor(p, a.Host.OS)
 		if a.Host.Pkgs == nil {
 			return Feature{ID: id, Reason: "no supported package manager on " + a.Host.OS.Pretty}
 		}

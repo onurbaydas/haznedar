@@ -29,8 +29,8 @@ func init() {
 		Check: func(env Env, s any) error {
 			d := s.(*Discovery)
 			if d.WSD {
-				if _, ok := platform.Spec(platform.PkgWsdd, env.Host.OS.Family); !ok {
-					sp, _ := platform.Spec(platform.PkgWsdd, env.Host.OS.Family)
+				if _, ok := platform.SpecFor(platform.PkgWsdd, env.Host.OS); !ok {
+					sp, _ := platform.SpecFor(platform.PkgWsdd, env.Host.OS)
 					return fmt.Errorf("Windows discovery is not available here: %s", sp.Note)
 				}
 			}

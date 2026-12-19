@@ -81,7 +81,7 @@ func (a *App) Services(ctx context.Context) []ServiceView {
 		for _, p := range d.Pkgs {
 			if a.Host.Pkgs == nil {
 				v.Available, v.Reason = false, "no supported package manager"
-			} else if sp, ok := platform.Spec(p, a.Host.OS.Family); !ok {
+			} else if sp, ok := platform.SpecFor(p, a.Host.OS); !ok {
 				v.Available, v.Reason = false, sp.Note
 			}
 		}
@@ -210,8 +210,8 @@ func (a *App) CreateVolume(ctx context.Context, v iscsi.Volume, user string) (*j
 	if !ok {
 		return nil, userErr("there is no pool %s", v.Pool)
 	}
-	if _, ok := platform.Spec(platform.PkgTarget, a.Host.OS.Family); !ok {
-		sp, _ := platform.Spec(platform.PkgTarget, a.Host.OS.Family)
+	if _, ok := platform.SpecFor(platform.PkgTarget, a.Host.OS); !ok {
+		sp, _ := platform.SpecFor(platform.PkgTarget, a.Host.OS)
 		return nil, userErr("iSCSI is not available here: %s", sp.Note)
 	}
 	if p.Type != storage.TypeZFS && p.Type != storage.TypeLVM && p.Mountpoint == "" {

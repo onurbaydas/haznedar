@@ -59,9 +59,8 @@ func (a *App) Disks(ctx context.Context) ([]DiskInfo, error) {
 
 // PoolCapabilities says which pool types this host can create.
 func (a *App) PoolCapabilities() storage.Capabilities {
-	f := a.Host.OS.Family
-	_, zfs := platform.Spec(platform.PkgZFS, f)
-	_, btrfs := platform.Spec(platform.PkgBtrfs, f)
+	_, zfs := platform.SpecFor(platform.PkgZFS, a.Host.OS)
+	_, btrfs := platform.SpecFor(platform.PkgBtrfs, a.Host.OS)
 	if a.Host.Container {
 		return storage.Capabilities{}
 	}
@@ -105,7 +104,7 @@ func (a *App) PlanPool(ctx context.Context, req storage.PoolRequest) (storage.Po
 	}
 	caps := a.PoolCapabilities()
 	if (req.Type == storage.TypeZFS && !caps.ZFS) || (req.Type == storage.TypeBtrfs && !caps.Btrfs) {
-		spec, _ := platform.Spec(storage.PkgFor(req.Type), a.Host.OS.Family)
+		spec, _ := platform.SpecFor(storage.PkgFor(req.Type), a.Host.OS)
 		return req, engine.Plan{}, userErr("%s is not available on %s: %s", req.Type, a.Host.OS.Pretty, spec.Note)
 	}
 	// Check the disks now too, so the person hears about a problem before pressing the button.

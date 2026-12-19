@@ -1,5 +1,7 @@
 package platform
 
+import "strings"
+
 // Pkg is a logical package: one capability, named the same way on every system.
 type Pkg string
 
@@ -189,6 +191,26 @@ func same(name string) map[Family]PkgSpec {
 func Spec(p Pkg, f Family) (PkgSpec, bool) {
 	s := pkgTable[p][f]
 	return s, len(s.Names) > 0
+}
+
+// SpecFor is Spec for one system, with what differs between releases of a family: EPEL 8 has
+// no restic, rclone or minidlna (checked on AlmaLinux 8, 2026-12-19), so on the RHEL 8 family
+// backup, cloud sync and DLNA are not available instead of failing in dnf; and openSUSE Leap's
+// targetcli needs one more package.
+func SpecFor(p Pkg, os OSRelease) (PkgSpec, bool) {
+	s, ok := Spec(p, os.Family)
+	if os.Family == RHEL && strings.SplitN(os.Version, ".", 2)[0] == "8" {
+		switch p {
+		case PkgRestic, PkgRclone, PkgMiniDLNA:
+			return PkgSpec{Note: string(p) + " is not packaged for the RHEL 8 family (not in EPEL 8)"}, false
+		}
+	}
+	if p == PkgTarget && os.ID == "opensuse-leap" && ok {
+		// Leap 16's targetcli imports curses (through configshell) without depending on it:
+		// "Module 'curses' is not installed" (found on Leap 16.0, 2026-12-19).
+		s.Names = append(append([]string(nil), s.Names...), "python3-curses")
+	}
+	return s, ok
 }
 
 // AllPkgs lists every logical package, for the support matrix.

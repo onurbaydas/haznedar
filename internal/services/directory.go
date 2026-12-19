@@ -55,7 +55,7 @@ func init() {
 			d := s.(*Directory)
 			switch d.Kind {
 			case "ad":
-				if _, ok := platform.Spec(platform.PkgRealmd, env.Host.OS.Family); !ok {
+				if _, ok := platform.SpecFor(platform.PkgRealmd, env.Host.OS); !ok {
 					return fmt.Errorf("joining a domain needs realmd, which this system does not package")
 				}
 				if !domainRE.MatchString(d.Domain) {
