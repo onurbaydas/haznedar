@@ -189,7 +189,40 @@ func lsblkAll(ctx context.Context, r sysrun.Runner) []blkNode {
 		Blockdevices []blkNode `json:"blockdevices"`
 	}
 	_ = json.Unmarshal([]byte(out), &doc)
+	probeMissing(ctx, r, doc.Blockdevices)
 	return doc.Blockdevices
+}
+
+// probeMissing fills in the file system of devices lsblk shows without one. lsblk reads what
+// udev recorded, and udev does not always see a file system made on a disk that was plugged
+// in while the system ran (found in the lab: a Btrfs on a new disk was not offered for
+// adoption). blkid -p reads the device itself; it changes nothing.
+func probeMissing(ctx context.Context, r sysrun.Runner, nodes []blkNode) {
+	for i := range nodes {
+		n := &nodes[i]
+		probeMissing(ctx, r, n.Children)
+		if str(n.FSType) != "" || len(n.Children) > 0 || (n.Type != "disk" && n.Type != "part") {
+			continue
+		}
+		out, err := sysrun.Run(ctx, r, "blkid", "-p", "-o", "export", n.Name)
+		if err != nil {
+			continue
+		}
+		v := map[string]string{}
+		for _, l := range strings.Split(out, "\n") {
+			if k, val, ok := strings.Cut(strings.TrimSpace(l), "="); ok {
+				v[k] = val
+			}
+		}
+		if v["TYPE"] == "" || v["USAGE"] != "filesystem" {
+			continue
+		}
+		t, u, lb := v["TYPE"], v["UUID"], v["LABEL"]
+		n.FSType, n.UUID = &t, &u
+		if lb != "" {
+			n.Label = &lb
+		}
+	}
 }
 
 // flatten lists every node with the disk it lies on.

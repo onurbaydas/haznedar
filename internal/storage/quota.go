@@ -149,6 +149,21 @@ func SetFSQuota(ctx context.Context, r sysrun.Runner, mnt, kind, name string, li
 	return err
 }
 
+// kernelQuotaSupport checks that the running kernel can keep ext4 quotas (the quota_v2 module,
+// or the same built in). An ext4 with the quota feature does not mount without it ("mount(2)
+// system call failed: No such process"); Ubuntu's virtual and cloud kernels leave the module
+// out (it is in linux-modules-extra), found in the lab on Ubuntu 24.04.
+func kernelQuotaSupport(ctx context.Context, h *platform.Host) error {
+	if _, err := sysrun.Run(ctx, h.Runner, "modprobe", "-n", "-q", "quota_v2"); err == nil {
+		return nil
+	}
+	hint := "a kernel with quota support (CONFIG_QFMT_V2)"
+	if h.OS.ID == "ubuntu" {
+		hint = "on Ubuntu, the package linux-generic, which brings linux-modules-extra for this kernel and the later ones; then restart"
+	}
+	return fmt.Errorf("the running kernel cannot keep quotas (the quota_v2 module is missing), and an ext4 with quotas would not mount without it. Install %s, and turn quotas on again. Nothing was changed", hint)
+}
+
 // EnableQuotaPlan turns user and group quotas on for an ext4 or XFS pool: the file system is
 // unmounted, ext4 gets its quota feature (hidden quota inodes, tune2fs -O quota), and the
 // mount unit mounts it with usrquota,grpquota from now on. Files in use keep it from
@@ -159,6 +174,11 @@ func EnableQuotaPlan(h *platform.Host, p Pool, out *Pool) engine.Plan {
 	pl := engine.Plan{Title: "Turn on quotas for pool " + p.Name, Owner: p.Owner()}
 	add := func(t, d string, do func(context.Context, *engine.Tx) error) {
 		pl.Steps = append(pl.Steps, engine.Step{Title: t, Detail: d, Do: do})
+	}
+	if p.FS == "ext4" {
+		add("Check that the kernel can keep quotas", "modprobe -n quota_v2", func(ctx context.Context, tx *engine.Tx) error {
+			return kernelQuotaSupport(ctx, tx.Host())
+		})
 	}
 	add("Install the quota tools", "quota (setquota, repquota)", func(ctx context.Context, tx *engine.Tx) error {
 		return tx.NeedPackages(ctx, platform.PkgQuota)
@@ -181,8 +201,10 @@ func EnableQuotaPlan(h *platform.Host, p Pool, out *Pool) engine.Plan {
 			if len(p.Mappers) == 1 {
 				dev = "/dev/mapper/" + p.Mappers[0]
 			}
-			_, err := tx.Run(ctx, "tune2fs", "-O", "quota", dev)
-			return err
+			// Undone only if this plan fails: an ext4 with the quota feature does not mount
+			// at all where the kernel cannot keep quotas. On uninstall it stays (it is the
+			// file system's, and turning it off needs the file system unmounted).
+			return tx.Exec(ctx, "quota feature of "+dev, []string{"tune2fs", "-O", "quota", dev}, []string{"tune2fs", "-O", "^quota", dev}, true)
 		})
 	}
 	add("Mount it with quotas", "usrquota,grpquota in the mount unit", func(ctx context.Context, tx *engine.Tx) error {
