@@ -19,7 +19,7 @@ real (virtual) machine; the test that proves it is named next to it.
 | Web API, daemon (TLS, PAM, CSRF, TOTP, tokens, root-only socket for the CLI) | done | `go test ./internal/api`; e2e-install on 9 systems |
 | Web interface (Svelte 5; overview, storage + pool wizard, shares, snapshots, users, activity, settings; EN/TR; light/dark) | done | svelte-check; reviewed in headless Chrome (`dev/shots/shoot.mjs`), screenshots in `docs/assets/screenshots/` |
 | Snapshots (ZFS, Btrfs): manual, hourly/daily/weekly/monthly schedules with retention, restore with a safety snapshot, Windows "Previous Versions" | done | `go test ./internal/snapshots`; `dev/lab/e2e-snapshots.sh` |
-| Monitoring: open problems, e-mail/ntfy/Gotify/Slack/Discord/JSON alerts with reminders and resolutions, scheduled SMART self-tests and scrubs (system schedules detected), Prometheus metrics | done | `go test ./internal/monitor`; `dev/lab/e2e-monitor.sh` |
+| Monitoring: open problems, e-mail/ntfy/Gotify/Telegram/Matrix/Pushover/Slack/Discord/JSON alerts with reminders and resolutions, scheduled SMART self-tests and scrubs (system schedules detected), Prometheus metrics | done | `go test ./internal/monitor`; `dev/lab/e2e-monitor.sh` |
 | Brand: logo, colours (smoke + green, WCAG AA contrast checked) | done | `docs/brand/` |
 | Documentation (install, usage, support matrix, architecture, features, security policy, contributing) | done | `docs/` |
 | Pool disk changes, adopt, quotas, replication, backup, cloud sync, WebDAV, SFTP, FTP/FTPS, S3, iSCSI, discovery, DLNA, settings export/import, audit log; web pages for all of them | done on Ubuntu 24.04 and 26.04, Rocky 10 (ZFS), Debian 12 and 13, Fedora 44, openSUSE Tumbleweed, Arch (Btrfs), AlmaLinux 9 (mdadm + XFS); what is not yet run on a VM is listed in `docs/features.md` | `dev/lab/e2e-features.sh <vm> zfs|btrfs|mdraid` |
@@ -64,6 +64,8 @@ real (virtual) machine; the test that proves it is named next to it.
 | 2026-12-13 | macOS, headless Chrome, demo build | Select Brazilian Portuguese, reload, check dashboard labels, interpolated values and English fallback | passes. Both web builds and svelte-check pass. |
 | 2026-12-13 | Ubuntu 24.04 arm64 VM | `make check`, web and demo builds, and PAM-tagged Go build | passes. Svelte reports no errors or warnings. |
 | 2026-12-19 | Ubuntu 24.04, after the code-scanning fixes | install with the health check pinned to the state directory's certificate; sign-in sets `hz_session` with HttpOnly, Secure, SameSite=Strict; uninstall | works; identical |
+| 2026-12-19 | Debian 12 (mdraid ext4), Ubuntu 24.04 (ZFS mirror), Debian 12 (Btrfs RAID 1), Debian 12 (LVM) | `dev/lab/e2e-disks.sh`: a disk pulled out of the running VM, a reboot with it missing, a new disk in its place, both disks replaced by larger ones one after the other and the pool grown, a third disk, a reboot; LVM: a disk added, a working disk replaced (pvmove), a reboot | all pass, data checksums intact at every step; identical after uninstall (LVM's own metadata backups of the kept volume group excepted) |
+| 2026-12-19 | Arch (Btrfs raid1) | e2e-features btrfs with SFTP: the SFTP-only shell in /etc/shells, an upload as alice, no shell, root not affected (DLNA left out: the package database was out of date, D10) | all pass, identical |
 
 e2e-install checks: install answers on :8421; web interface and CSP header served; API refuses
 without sign-in, with a wrong password and for non-admins; PAM sign-in of a real account in
@@ -186,9 +188,27 @@ intact on the pool.
   `zfs.repo` (kmod instead of DKMS) was undone, and rpm kept the edited file as `.rpmsave`. A
   shared resource's own later changes are now undone with it, newest first.
 - Arch's sshd PAM stack checks `/etc/shells` (pam_shells) and Haznedar's users have `nologin`:
-  SFTP with a password cannot work there. Haznedar says so before changing anything instead of
-  adding nologin to /etc/shells, which Arch's maintainers reject (bugs.archlinux.org FS#21981)
-  and which would weaken the check for every account.
+  SFTP with a password cannot work there. Haznedar first refused SFTP there with the reason.
+  Since 2026-12-19 SFTP users get a shell of their own, `/usr/local/libexec/haznedar/sftp-only`,
+  which refuses every session as nologin does and is the only line added to /etc/shells
+  (nologin stays unlisted, as Arch's maintainers want: bugs.archlinux.org FS#21981); sshd never
+  runs it, as `ForceCommand internal-sftp` runs inside sshd. The old shell comes back on
+  uninstall.
+- Disk changes, found by pulling disks out of running lab VMs (2026-12-19):
+  - mdraid: replacing both disks by larger ones never grew the array (`mdadm --grow
+    --size=max` was missing); a second replace overwrote the first one's record; a failed
+    replace left the new disk in the array as a spare; the file system was "grown" every five
+    minutes without growing.
+  - ZFS: larger disks were not used after the resilver. `zpool online -e` must name the whole
+    disk when ZFS partitioned it itself (with the partition it fails: "unable to read disk
+    capacity"), and Linux reports no expandsize for it, so the monitor grows a pool once, when a
+    replacement it started has finished.
+  - Btrfs: a missing disk was not seen (btrfs-progs 6 prints "MISSING" in capitals), and a
+    pool with a missing disk is not mounted at boot at all. Haznedar now says so ("mount it
+    degraded, then replace the disk") and offers a one-time degraded mount; the mount unit is
+    not changed, so a pool never runs degraded at boot without anyone deciding it.
+  - The uninstall now calls sync before it returns: in the lab a power cut right after an
+    uninstall brought the removed state directory back.
 - Lab: Arch mounts its EFI partition on demand (`/efi` automount, 2-minute idle timeout); the
   snapshot lists an automount point once, mounted or not.
 - `haznedar uninstall` stopped the service before asking for confirmation, and an answer of

@@ -266,8 +266,8 @@ func sftpPlan(env Env, s any) engine.Plan {
 		if err != nil {
 			return err
 		}
-		if sh := pamShellsBlocks(tx, sf.Users); sh != "" {
-			return fmt.Errorf("this system's SSH sign-in only admits accounts whose shell is listed in /etc/shells (pam_shells, as on Arch Linux), and Haznedar's users have %s, which is not listed; SFTP with a password cannot work here. Haznedar does not add nologin to /etc/shells (that would weaken the check for every account)", sh)
+		if err := sftpShell(ctx, tx, sf.Users); err != nil {
+			return err
 		}
 		if !includesDropIns(string(main)) {
 			return fmt.Errorf("this system's sshd_config does not include /etc/ssh/sshd_config.d (OpenSSH before 8.2 or an edited file); add \"Include /etc/ssh/sshd_config.d/*.conf\" at its top first")
@@ -364,13 +364,53 @@ func ftpHomes(ctx context.Context, tx *engine.Tx, env Env, users []string) error
 	return nil
 }
 
-// pamShellsBlocks returns the shell of a chosen user when sshd's PAM stack checks /etc/shells
-// (pam_shells) and that shell is not listed there; "" when SFTP can sign them in.
-func pamShellsBlocks(tx *engine.Tx, users []string) string {
+// SFTPShell is the login shell of SFTP users where sshd's PAM stack admits only shells listed
+// in /etc/shells (pam_shells, as on Arch Linux), which nologin is not. It refuses every
+// session like nologin does; sshd never runs it, as ForceCommand internal-sftp runs inside sshd.
+// Only this shell is added to /etc/shells: nologin stays unlisted, so other accounts with it
+// are refused as before.
+const SFTPShell = "/usr/local/libexec/haznedar/sftp-only"
+
+const sftpShellScript = `#!/bin/sh
+# Written by Haznedar: the login shell of accounts that may only use SFTP.
+echo "This account is for SFTP only." >&2
+exit 1
+`
+
+// sftpShell gives the chosen users SFTPShell when pam_shells would refuse their shell; their
+// own shell comes back when SFTP is turned off.
+func sftpShell(ctx context.Context, tx *engine.Tx, users []string) error {
 	read := func(p string) ([]byte, error) { return os.ReadFile(tx.Path(p)) }
 	if !pamStackHas(read, "sshd", "pam_shells", 0) {
-		return ""
+		return nil
 	}
+	blocked := shellBlocked(tx, users)
+	if len(blocked) == 0 {
+		return nil
+	}
+	for _, d := range []string{"/usr/local/libexec", "/usr/local/libexec/haznedar"} {
+		if err := tx.Mkdir(d, 0o755); err != nil {
+			return err
+		}
+	}
+	if err := tx.WriteFile(SFTPShell, []byte(sftpShellScript), engine.FileOpts{Mode: 0o755}); err != nil {
+		return err
+	}
+	if err := tx.EnsureLine("/etc/shells", SFTPShell, ""); err != nil {
+		return err
+	}
+	for _, u := range blocked {
+		// The undo puts the old shell back, unless the account is gone by then.
+		undo := []string{"sh", "-c", `id -u "$1" >/dev/null 2>&1 || exit 0; usermod -s "$2" "$1"`, "sh", u[0], u[1]}
+		if err := tx.Exec(ctx, "SFTP shell for "+u[0], []string{"usermod", "-s", SFTPShell, u[0]}, undo, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// shellBlocked lists the chosen users (name, shell) whose shell is not in /etc/shells.
+func shellBlocked(tx *engine.Tx, users []string) [][2]string {
 	shells, _ := os.ReadFile(tx.Path("/etc/shells"))
 	listed := map[string]bool{}
 	for _, l := range strings.Split(string(shells), "\n") {
@@ -381,13 +421,14 @@ func pamShellsBlocks(tx *engine.Tx, users []string) string {
 	for _, u := range users {
 		want[u] = true
 	}
+	var out [][2]string
 	for _, l := range strings.Split(string(passwd), "\n") {
 		f := strings.Split(l, ":")
 		if len(f) == 7 && want[f[0]] && !listed[f[6]] {
-			return f[6]
+			out = append(out, [2]string{f[0], f[6]})
 		}
 	}
-	return ""
+	return out
 }
 
 // pamStackHas says whether the PAM service file (or a file it includes) uses module.

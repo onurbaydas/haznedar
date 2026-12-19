@@ -11,8 +11,8 @@
 # Btrfs: a device added and removed again, btrfs send. mdraid: a spare in and out, user quotas
 # on XFS or ext4, no replication. iSCSI volumes are zvols on ZFS and files elsewhere.
 # Set NO_WSD=1 where the distribution has no wsdd (Debian 13, RHEL family), NO_DLNA=1 where it
-# has no minidlna, NO_SFTP=1 where sshd's PAM checks /etc/shells (Arch) and NO_ISCSI=1 where
-# targetcli is not packaged (Arch): those must be refused with the reason.
+# has no minidlna and NO_ISCSI=1 where targetcli is not packaged (Arch): those must be refused
+# with the reason. Where sshd's PAM checks /etc/shells (Arch), SFTP users get the SFTP-only shell.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 VM=$1 TYPE=${2:-zfs} FS=${3:-xfs}
@@ -157,21 +157,16 @@ curl -skf --ssl-reqd -u "alice:$PW" "ftp://$IP/data/docs/" | grep -q dav.txt && 
 curl -sk -u "alice:$PW" "ftp://$IP/data/docs/" >/dev/null 2>&1 && fail "plain FTP accepted" || pass "plain FTP refused"
 
 step "SFTP"
-if [ -n "${NO_SFTP:-}" ]; then
-	OUT=$(H "haznedar service-set sftp '{\"enabled\":true,\"settings\":{\"users\":[\"alice\"]}}'" 2>&1 || true)
-	echo "$OUT" | grep -q pam_shells && pass "SFTP refused with the reason (pam_shells)" || fail "SFTP: $OUT"
-else
-	H "haznedar service-set sftp '{\"enabled\":true,\"settings\":{\"users\":[\"alice\"]}}'" >/dev/null || fail "sftp on"
-	H 'sshd -T -C user=alice,host=x,addr=127.0.0.1 | grep -qi "^forcecommand internal-sftp"' && pass "alice: SFTP only" || fail "no ForceCommand for alice"
-	H 'sshd -T -C user=root,host=x,addr=127.0.0.1 | grep -qi "^forcecommand internal"' && fail "root affected" || pass "root not affected"
-	ASK=$(mktemp); printf '#!/bin/sh\necho %s\n' "$PW" >"$ASK"; chmod +x "$ASK"
-	SO="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no -o LogLevel=ERROR"
-	printf 'put /etc/hostname data/docs/sftp.txt\nls /\n' | SSH_ASKPASS=$ASK SSH_ASKPASS_REQUIRE=force setsid -w sftp $SO "alice@$IP" >/dev/null 2>&1
-	[ "$(H "stat -c %U $DOCS/sftp.txt")" = alice ] && pass "SFTP upload as alice" || fail "SFTP upload"
-	OUT=$(SSH_ASKPASS=$ASK SSH_ASKPASS_REQUIRE=force setsid -w ssh $SO "alice@$IP" id 2>&1 || true)
-	echo "$OUT" | grep -q "sftp connections only" && pass "no shell for alice" || fail "alice got a shell"
-	rm -f "$ASK"
-fi
+H "haznedar service-set sftp '{\"enabled\":true,\"settings\":{\"users\":[\"alice\"]}}'" >/dev/null || fail "sftp on"
+H 'sshd -T -C user=alice,host=x,addr=127.0.0.1 | grep -qi "^forcecommand internal-sftp"' && pass "alice: SFTP only" || fail "no ForceCommand for alice"
+H 'sshd -T -C user=root,host=x,addr=127.0.0.1 | grep -qi "^forcecommand internal"' && fail "root affected" || pass "root not affected"
+ASK=$(mktemp); printf '#!/bin/sh\necho %s\n' "$PW" >"$ASK"; chmod +x "$ASK"
+SO="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no -o LogLevel=ERROR"
+printf 'put /etc/hostname data/docs/sftp.txt\nls /\n' | SSH_ASKPASS=$ASK SSH_ASKPASS_REQUIRE=force setsid -w sftp $SO "alice@$IP" >/dev/null 2>&1
+[ "$(H "stat -c %U $DOCS/sftp.txt")" = alice ] && pass "SFTP upload as alice" || fail "SFTP upload"
+OUT=$(SSH_ASKPASS=$ASK SSH_ASKPASS_REQUIRE=force setsid -w ssh $SO "alice@$IP" id 2>&1 || true)
+echo "$OUT" | grep -q "sftp connections only" && pass "no shell for alice" || fail "alice got a shell"
+rm -f "$ASK"
 
 step "S3 (Versity Gateway) used through rclone by a cloud sync task"
 H "haznedar service-set s3 '{\"enabled\":true,\"settings\":{\"share\":\"objects\",\"accessKey\":\"labaccesskey1\",\"secretKey\":\"labsecretkey1234567890\"}}'" >/dev/null || fail "s3 on"
@@ -224,7 +219,7 @@ H 'haznedar config-export' | grep -q 'Backup-Passw0rd' && fail "password in an e
 H 'haznedar audit' | grep -q 'PUT /api/v1/services/webdav' && pass "changes in the audit log" || fail "audit log"
 
 step "clean up and uninstall"
-SVCS="discovery s3 ftp webdav"; [ -z "${NO_DLNA:-}" ] && SVCS="dlna $SVCS"; [ -z "${NO_SFTP:-}" ] && SVCS="$SVCS sftp"
+SVCS="discovery s3 ftp webdav"; [ -z "${NO_DLNA:-}" ] && SVCS="dlna $SVCS"; SVCS="$SVCS sftp"
 for s in $SVCS; do H "haznedar service-set $s '{\"enabled\":false}'" >/dev/null || fail "turn off $s"; done
 TL="sync1 bak1"; [ "$TASKS" = 3 ] && TL="$TL rep1"
 for t in $TL; do H "haznedar task-delete $t" >/dev/null || fail "delete task $t"; done
