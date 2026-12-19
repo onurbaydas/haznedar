@@ -46,6 +46,7 @@ func Open(ctx context.Context, stateDir string, log *slog.Logger) (*App, error) 
 	if err != nil {
 		return nil, err
 	}
+	eng.Last = CoreOwner
 	a.Engine = eng
 	if errs := eng.Recover(ctx); len(errs) > 0 {
 		log.Warn("some changes of an interrupted transaction could not be undone", "errors", errs)

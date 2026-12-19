@@ -21,6 +21,10 @@ type Engine struct {
 	mu     sync.Mutex
 	// Root prefixes every path the engine touches; tests point it at a temporary directory.
 	Root string
+	// Last is the owner Uninstall undoes only after everything else is undone: Haznedar's own
+	// installation, so that a change that cannot be undone leaves the program in place to run
+	// the uninstall again once it is fixed.
+	Last string
 	kept []string
 }
 
@@ -240,9 +244,16 @@ func (e *Engine) Uninstall(ctx context.Context) []string {
 	for _, t := range e.Ledger.OpenTxs() {
 		errs = append(errs, e.rollbackLocked(ctx, t.ID)...)
 	}
-	recs := e.Ledger.Records(func(r Record) bool { return r.Kind == KindNeed || r.Key == "" })
-	errs = append(errs, e.undoAll(ctx, recs, false)...)
-	errs = append(errs, e.gcLocked(ctx, false)...)
+	for _, last := range []bool{false, true} {
+		if len(errs) > 0 {
+			break // a change could not be undone: the program stays, to try again
+		}
+		recs := e.Ledger.Records(func(r Record) bool {
+			return (r.Kind == KindNeed || r.Key == "") && (e.Last != "" && r.Owner == e.Last) == last
+		})
+		errs = append(errs, e.undoAll(ctx, recs, false)...)
+		errs = append(errs, e.gcLocked(ctx, false)...)
+	}
 	if len(errs) == 0 {
 		// What is left holds user data (pools, datasets, keys): it stays on the system and
 		// Haznedar stops tracking it.

@@ -630,3 +630,41 @@ func TestTraversalIsRefused(t *testing.T) {
 		t.Fatalf("something was written:\n%s\n---\n%s", before, after)
 	}
 }
+
+// A change that cannot be undone stops the uninstall before Haznedar's own installation is
+// undone: the program stays, to run the uninstall again once the problem is fixed (found in the
+// lab, where a failed domain join left a "realm leave" that could not run).
+func TestUninstallKeepsTheProgramWhenSomethingCannotBeUndone(t *testing.T) {
+	w := newWorld(t)
+	w.e.Last = "core"
+	ctx := context.Background()
+	core := Plan{Title: "install", Owner: "core", Steps: []Step{{Title: "program", Do: func(ctx context.Context, tx *Tx) error {
+		return tx.WriteFile("/usr/local/bin/haznedar", []byte("binary"), FileOpts{Mode: 0o755})
+	}}}}
+	if res := w.e.Apply(ctx, core, nil); !res.OK {
+		t.Fatal(res)
+	}
+	join := Plan{Title: "join", Owner: "service:directory", Steps: []Step{{Title: "join", Do: func(ctx context.Context, tx *Tx) error {
+		return tx.Exec(ctx, "leave the domain", []string{"realm", "join", "lab.test"}, []string{"realm", "leave", "lab.test"}, false)
+	}}}}
+	if res := w.e.Apply(ctx, join, nil); !res.OK {
+		t.Fatal(res)
+	}
+	w.run.Fail["realm leave lab.test"] = errors.New("no such realm")
+	if errs := w.e.Uninstall(ctx); len(errs) != 1 {
+		t.Fatalf("errors %v", errs)
+	}
+	if _, ok := w.read("/usr/local/bin/haznedar"); !ok {
+		t.Fatal("the program was removed although a change is still recorded")
+	}
+	delete(w.run.Fail, "realm leave lab.test")
+	if errs := w.e.Uninstall(ctx); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if _, ok := w.read("/usr/local/bin/haznedar"); ok {
+		t.Fatal("the program stayed after a clean uninstall")
+	}
+	if n := len(w.e.Ledger.Records(nil)); n != 0 {
+		t.Fatalf("%d records left", n)
+	}
+}
