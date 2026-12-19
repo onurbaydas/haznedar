@@ -668,3 +668,27 @@ func TestUninstallKeepsTheProgramWhenSomethingCannotBeUndone(t *testing.T) {
 		t.Fatalf("%d records left", n)
 	}
 }
+
+// A package trigger that writes under /usr/local (fontconfig's .uuid, Ubuntu 22.04) is undone
+// with the package, the directory it created included; the admin's own files there stay.
+func TestUsrLocalChangesOfPackagesAreUndone(t *testing.T) {
+	w := newWorld(t)
+	w.write(t, "/usr/local/bin/admin-tool", "mine\n")
+	w.pkgs.deps["samba"] = nil
+	w.pkgs.onInstall = func() { w.write(t, "/usr/local/share/fonts/.uuid", "1234\n") }
+	p := Plan{Title: "p", Owner: "o", Steps: []Step{{Title: "pkg", Do: func(ctx context.Context, tx *Tx) error {
+		return tx.NeedPackages(ctx, platform.PkgSamba)
+	}}}}
+	if res := w.e.Apply(context.Background(), p, nil); !res.OK {
+		t.Fatal(res)
+	}
+	w.e.Uninstall(context.Background())
+	for _, gone := range []string{"/usr/local/share/fonts/.uuid", "/usr/local/share/fonts", "/usr/local/share"} {
+		if _, err := os.Stat(filepath.Join(w.root, "fs", gone)); err == nil {
+			t.Fatalf("%s left", gone)
+		}
+	}
+	if s, ok := w.read("/usr/local/bin/admin-tool"); !ok || s != "mine\n" {
+		t.Fatal("the admin's file was touched")
+	}
+}

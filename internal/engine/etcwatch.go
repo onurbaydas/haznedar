@@ -18,6 +18,10 @@ import (
 // fingerprints /etc before and after every install and records what the scripts changed or
 // created; after the packages are removed again, files still exactly as the scripts left
 // them are put back (or deleted when they did not exist before).
+//
+// /usr/local is watched the same way: it is the admin's, and package triggers write there too
+// (fontconfig's cache trigger creates /usr/local/share/fonts/.uuid, found on Ubuntu 22.04). There
+// directories are recorded as well, so one the install created goes once it is empty again.
 
 type etcChange struct {
 	Path    string `json:"path"`
@@ -46,13 +50,33 @@ func (e *Engine) etcScan() map[string]string {
 			}
 		}
 	}
-	base := e.path("/etc")
+	for _, top := range []string{"/etc", "/usr/local"} {
+		e.scanTree(top, out)
+	}
+	return out
+}
+
+// usrLocalLimit: larger files under /usr/local (programs the admin put there) are not hashed.
+const usrLocalLimit = 1 << 20
+
+// dirMark is the scan value of a directory (recorded under /usr/local only).
+const dirMark = "dir"
+
+func (e *Engine) scanTree(top string, out map[string]string) {
+	base := e.path(top)
+	limit := int64(etcScanLimit)
+	if top != "/etc" {
+		limit = usrLocalLimit
+	}
 	_ = filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
-		rel := "/etc" + strings.TrimPrefix(p, base)
+		rel := top + strings.TrimPrefix(p, base)
 		if d.IsDir() {
+			if top != "/etc" && rel != top {
+				out[rel] = dirMark
+			}
 			return nil
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
@@ -64,7 +88,7 @@ func (e *Engine) etcScan() map[string]string {
 		if !d.Type().IsRegular() || skipEtc(rel) {
 			return nil
 		}
-		if info, err := d.Info(); err != nil || info.Size() > etcScanLimit {
+		if info, err := d.Info(); err != nil || info.Size() > limit {
 			return nil
 		}
 		if b, err := os.ReadFile(p); err == nil {
@@ -72,7 +96,6 @@ func (e *Engine) etcScan() map[string]string {
 		}
 		return nil
 	})
-	return out
 }
 
 // skipEtc leaves out files the system rewrites constantly or that are managed elsewhere.
@@ -117,7 +140,7 @@ func (e *Engine) etcDiff(before, after map[string]string, oldContent map[string]
 func (e *Engine) etcContents(scan map[string]string) map[string][]byte {
 	out := map[string][]byte{}
 	for p, h := range scan {
-		if strings.HasPrefix(h, "->") {
+		if strings.HasPrefix(h, "->") || h == dirMark {
 			continue
 		}
 		if b, err := os.ReadFile(e.path(p)); err == nil {
@@ -143,6 +166,9 @@ func (e *Engine) etcContents(scan map[string]string) map[string][]byte {
 func (e *Engine) etcRestore(ctx context.Context, changes []etcChange, policySame bool, preRemove map[string]string) {
 	now := e.etcScan()
 	policy := false
+	// Deepest first: a created directory is removed after the files that were put in it.
+	changes = append([]etcChange(nil), changes...)
+	sort.SliceStable(changes, func(i, j int) bool { return len(changes[i].Path) > len(changes[j].Path) })
 	for _, c := range changes {
 		cur, present := now[c.Path]
 		if !c.Existed && !present {
@@ -163,7 +189,7 @@ func (e *Engine) etcRestore(ctx context.Context, changes []etcChange, policySame
 		real := e.path(c.Path)
 		switch {
 		case !c.Existed && present:
-			_ = os.Remove(real)
+			_ = os.Remove(real) // a directory only when empty
 		case c.Existed && c.Backup != "":
 			if strings.HasPrefix(c.After, "->") {
 				continue
