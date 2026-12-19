@@ -64,3 +64,25 @@ Description: Storage manager and NAS for the Linux you already run
  Every change it makes to the system is recorded and undone when it is
  removed; the data stays.
 
+Package: haznedar
+Architecture: amd64
+Version: 0.3.3
+Priority: optional
+Section: admin
+Maintainer: onurbaydas <41346713+onurbaydas@users.noreply.github.com>
+Installed-Size: 10792
+Depends: libc6 (>= 2.28), libpam0g
+Recommends: smartmontools
+Filename: pool/main/haznedar_0.3.3_amd64.deb
+Size: 3423800
+MD5sum: 2e2854387becc130c2be139aa701c019
+SHA1: abe1cb4fab5cc9e2780f27cc932b9a40f07508ed
+SHA256: 0c9d4821bcd583bafb314063f97ae42adfd78893fad069ee8fc5f8295a67bda6
+SHA512: a2834bebb81b9c20b28651e515a65e722cb0429571dd6756c82eae8cc68e0397139296540aa0282fab0cdd6ea3e81fc75d19879c308fe296ac87a9b6f61cf9d4
+Homepage: https://github.com/onurbaydas/haznedar
+Description: Storage manager and NAS for the Linux you already run
+ Haznedar manages disks, pools (Btrfs, ZFS, mdraid, LVM), shares (SMB, NFS,
+ WebDAV, SFTP, iSCSI), users, snapshots and backups from a web interface.
+ Every change it makes to the system is recorded and undone when it is
+ removed; the data stays.
+
