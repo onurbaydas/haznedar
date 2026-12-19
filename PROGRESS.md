@@ -76,6 +76,8 @@ real (virtual) machine; the test that proves it is named next to it.
 | 2026-12-19 | Ubuntu 22.04 (ZFS mirror), AlmaLinux 8 (mdraid XFS), CentOS Stream 9 (mdraid XFS), openSUSE Leap 16 (Btrfs) | e2e-install and e2e-features with the release binary; on AlmaLinux 8 backup, cloud sync and DLNA must be refused (not in EPEL 8) and SFTP first refused, then used after the admin added the `Include` line | all pass, identical after uninstall (after the fixes below) |
 | 2026-12-19 | Debian 11 | install attempt | not supported: LTS ended 2026-08-31 ([debian.org](https://www.debian.org/News/2026/20260831)); `bullseye-security` returned 404 for files its index listed |
 | 2026-12-19 | AlmaLinux 8 (.rpm), Ubuntu 22.04 (.deb), Arch (AUR) | v0.3.1 packages: install, web interface answers, completion files in place, `haznedar uninstall`, package removal; the PKGBUILD with the release's checksums through makepkg | identical on all three (the first v0.3.1 build had failed: the rpm spec listed the completion files under %install; fixed, and CI now builds both packages) |
+| 2026-12-19 | Alpine Linux 3.25 (tiny cloud image, OpenRC, musl) | e2e-install with the musl build: ZFS mirror (zfs-virt), sign-in with a system account (/etc/shadow), user, share, SMB, reboot, uninstall | 18/18, identical (after the fixes below) |
+| 2026-12-19 | Alpine Linux 3.25 | e2e-basic: Btrfs raid1, then mdadm RAID 5 + ext4 (OpenRC mount scripts) | all pass on both, identical, share files intact |
 
 e2e-install checks: install answers on :8421; web interface and CSP header served; API refuses
 without sign-in, with a wrong password and for non-admins; PAM sign-in of a real account in
@@ -277,6 +279,21 @@ intact on the pool.
   at that moment, so the test writes the charge first. Cloud images allow no SSH passwords,
   so the SFTP target's admin allows one for its account. A Samba DC has to install its packages
   before it takes over DNS from systemd-resolved.
+- Alpine 3.25 (OpenRC, musl, busybox):
+  - busybox `lsblk` has no `-J`, and `findmnt` and `wipefs` are missing: Haznedar installs
+    `lsblk`, `findmnt`, `wipefs` and `blkid` as a recorded step of its own install.
+  - No `useradd`: the `shadow` package is installed (recorded) the first time an account is made;
+    accounts are removed with `userdel`, or busybox `deluser` where shadow is absent.
+  - The ZFS module comes per kernel flavour (`zfs-virt`, `zfs-lts`), and pools were not imported
+    after a reboot until `zfs-import` and `zfs-mount` were enabled (owned by the shared zfs package).
+  - mdev creates no `/dev/disk/by-id/md-uuid-*` links and no init script assembles arrays without
+    `ARRAY` lines in /etc/mdadm.conf. Using `mdadm-raid` was tried and rejected: stopping it at
+    uninstall stops every array, the admin's included. Each pool gets its own OpenRC script
+    (`haznedar-pool-<name>`) that assembles only its array by UUID (or activates its volume group,
+    or loads btrfs and scans) and mounts by file system UUID.
+  - The install created /var/log/haznedar.log without recording it; now recorded.
+  - Lab: tiny-cloud leaves accounts locked (`!`), and Alpine's sshd (no PAM) refuses keys for
+    them; the lab sets `*` instead. Lab SSH runs with BatchMode so it never asks for a password.
 
 ## Decisions
 
@@ -405,7 +422,7 @@ that writes the files — its changes would not be in the ledger. The unit is en
 only after the install transaction has released the state lock the daemon needs; a first install
 whose service does not answer is undone completely. Release binaries link only libc
 (GLIBC_2.3.2 symbols) and libpam, built in AlmaLinux 8, so one binary per architecture serves
-every glibc distribution. musl (Alpine) is not covered by this binary.
+every glibc distribution. A second build per architecture, made in Alpine, serves musl (D22).
 
 ### D13 — ZFS is recommended only where its module is prebuilt
 Ubuntu ships zfs.ko with its kernels and OpenZFS ships kABI kmods for RHEL, so ZFS is the
@@ -475,6 +492,15 @@ people in with PAM, and runs every request on a locked OS thread whose file-syst
 groups are switched to the signed-in user (setfsuid/setfsgid/setgroups), so the kernel checks the
 share's ACLs. Verified: files are owned by the user, a file the user may not read is refused, a
 user without access to the share gets 403.
+
+### D22 — musl: password sign-in from /etc/shadow with crypt(3)
+Alpine has no PAM in its base system, and linking Linux-PAM into a musl binary would add a
+package to every install. The musl build (`-tags shadow`) reads the account's line in /etc/shadow
+and checks the password with musl's crypt (SHA-512, SHA-256, bcrypt, MD5 hashes); locked,
+expired and must-change accounts are refused, the comparison is constant-time. Directory accounts
+(SSSD, winbind) are therefore not usable for sign-in on Alpine. The glibc build keeps PAM.
+On OpenRC, Haznedar refuses what it can only run as a systemd service so far (S3, WebDAV) and
+what needs systemd-cryptsetup or quota units (encryption, quotas), with the reason.
 
 ### D21 — SELinux booleans are tracked per boolean, not per file
 

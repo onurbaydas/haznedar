@@ -50,6 +50,6 @@ reason before changing anything.
 | Project quotas | ext4/XFS project quotas, so a share on such a pool gets a hard size limit |
 | Translations reviewed by native speakers | German, Spanish, French, Russian and most of Brazilian Portuguese are machine-assisted |
 | arm64 | the release script builds arm64 with an arm64 Go toolchain and qemu-user; published binaries stay amd64 until an arm64 machine has run the tests |
-| OpenRC and Alpine | the platform layer knows OpenRC and apk; the services Haznedar runs itself (WebDAV, S3) are systemd units so far |
+| OpenRC (Alpine): the rest | pools, users, SMB and NFS run on Alpine; encrypted pools, quotas, S3 and WebDAV still need OpenRC counterparts of their systemd units, and the other services a test run |
 
 Nothing here is dropped or postponed indefinitely; the order follows what protects data first.

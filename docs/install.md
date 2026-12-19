@@ -8,15 +8,18 @@ curl -fsSL https://github.com/onurbaydas/haznedar/releases/latest/download/insta
 
 What happens, in order:
 
-1. `install.sh` checks that this is Linux with systemd or OpenRC and glibc, and picks the build
-   for the processor (see [supported systems](support.md)).
-2. It downloads `haznedar-linux-<arch>` and `SHA256SUMS` from the release and refuses to go on if
+1. `install.sh` checks that this is Linux with systemd or OpenRC and glibc or musl, and picks the
+   build for the processor and C library (see [supported systems](support.md)).
+2. It downloads `haznedar-linux-<arch>` (`haznedar-linux-<arch>-musl` on Alpine) and `SHA256SUMS` from the release and refuses to go on if
    the checksum does not match. Everything goes to a temporary directory that is removed at the end.
 3. It runs `haznedar install`, which makes these changes, each recorded in Haznedar's ledger:
    - installs `smartmontools` for disk health (with its dependencies, through the system's
      package manager);
    - copies the program to `/usr/local/bin/haznedar`;
-   - writes `/etc/pam.d/haznedar`, which uses the system's own sign-in rules;
+   - on Alpine, installs util-linux's `lsblk`, `findmnt`, `wipefs` and `blkid` (busybox's lack
+     options Haznedar uses);
+   - writes `/etc/pam.d/haznedar`, which uses the system's own sign-in rules (not on Alpine:
+     the musl build checks `/etc/shadow`, as Alpine's own login does);
    - writes `/etc/systemd/system/haznedar.service` (or `/etc/init.d/haznedar` on OpenRC) and
      enables it;
    - opens port 8421/tcp when firewalld or ufw is active.

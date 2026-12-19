@@ -42,14 +42,15 @@ Türkçe ·
 
 NAS sistemlerinin çoğu işletim sisteminizin *yerine geçmek* ister: makineyi baştan kurar ve
 ona teslim edersiniz. Haznedar ise zaten kullandığınız Debian, Ubuntu, Fedora, Rocky, Alma,
-Arch veya openSUSE üzerine kurulan bir programdır. Yalnızca bir özelliğin ihtiyaç duyduğu
+Arch, openSUSE veya Alpine üzerine kurulan bir programdır. Yalnızca bir özelliğin ihtiyaç duyduğu
 paketleri, sistemin kendi paket yöneticisiyle kurar. Dokunduğu her dosyayı, paketi, servisi ve
 ayarı kaydeder. `haznedar uninstall` hepsini geri alır; havuzlarınız ve dosyalarınız yerinde
 kalır.
 
 > **Durum: 0.3, beta.** [docs/features.md](../features.md) dosyasında "bitti" olarak
 > listelenen her özellik, gerçek sanal makinelerdeki uçtan uca testlerimizi geçiyor: kurulum
-> ve özellik testleri on üç sistemde ([docs/support.md](../support.md)). Kaldırmanın ardından
+> testi on dört sistemde, özellik testi on üç sistemde (Alpine'de şimdilik havuzlar ve
+> paylaşımlar, [docs/support.md](../support.md)). Kaldırmanın ardından
 > sistem önceki hâliyle birebir aynı: paketler, `/etc` ve `/usr/local` altındaki her dosya
 > (hash ile), birimler, servisler, bağlamalar, güvenlik duvarı, hesaplar. Henüz pek çok gerçek
 > NAS cihazında çalışmadı ve güvenliğini proje dışından kimse incelemedi. Önce boş bir makinede
