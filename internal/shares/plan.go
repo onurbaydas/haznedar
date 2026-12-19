@@ -130,6 +130,10 @@ func createFolder(ctx context.Context, tx *engine.Tx, p storage.Pool, s *Share) 
 	if p.Mountpoint == "" {
 		return fmt.Errorf("pool %s has no file system to put a share on", p.Name)
 	}
+	// Validate allows no "/" or ".." in a name; checked here too, as the folder is created here.
+	if strings.ContainsAny(s.Name, "/\\") || strings.Contains(s.Name, "..") {
+		return fmt.Errorf("share name %q", s.Name)
+	}
 	s.Path = filepath.Join(p.Mountpoint, s.Name)
 	if _, err := os.Stat(tx.Path(s.Path)); err == nil {
 		// An existing folder is shared as it is (its files are the user's).

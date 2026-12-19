@@ -241,6 +241,10 @@ func CreatePlan(h *platform.Host, stateDir, host string, p storage.Pool, v *Volu
 }
 
 func waitFor(ctx context.Context, dev string) error {
+	// dev is made from a pool name and a checked volume name; nothing outside /dev is waited for.
+	if !strings.HasPrefix(dev, "/dev/") || strings.Contains(dev, "..") {
+		return fmt.Errorf("internal: %q is not a device path", dev)
+	}
 	for i := 0; i < 50; i++ {
 		if _, err := os.Stat(dev); err == nil {
 			return nil
