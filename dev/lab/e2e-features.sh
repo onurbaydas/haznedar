@@ -25,6 +25,8 @@ pass() { printf '\033[1;32mPASS\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31mFAIL\033[0m %s\n' "$*"; exit 1; }
 step() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 H() { $L ssh "$VM" "$@"; }
+# sv ACTION NAME…: systemctl, or OpenRC's rc-service (Alpine); sockets are systemd's only.
+SVC='sv() { a=$1; shift; if command -v systemctl >/dev/null 2>&1; then systemctl "$a" "$@"; return; fi; r=1; for s; do case $s in *.socket) continue ;; esac; if [ "$a" = is-active ]; then rc-service "$s" status >/dev/null 2>&1 && { echo active; r=0; }; else rc-service "$s" "$a" >/dev/null 2>&1 && r=0; fi; done; return $r; };'
 js() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 member() { H 'haznedar pools' | js "[m['path'] for m in d[0]['members'] if m['path'].endswith('$1')][0]"; }
 wait_task() { # wait_task ID: until the task's last run ended; succeed if it worked
@@ -40,13 +42,14 @@ wait_task() { # wait_task ID: until the task's last run ended; succeed if it wor
 if H 'command -v haznedar' >/dev/null 2>&1; then
 	step "clean up an earlier run"
 	H 'for i in $(iscsiadm -m session 2>/dev/null | grep -o "iqn[^ ]*"); do iscsiadm -m node -T $i --logout; done; iscsiadm -m node -o delete; true' >/dev/null 2>&1
-	H 'systemctl stop iscsid iscsid.socket; test -f /root/initiatorname.bak && mv /root/initiatorname.bak /etc/iscsi/initiatorname.iscsi; test -f /root/initiatorname.none && rm -f /etc/iscsi/initiatorname.iscsi /root/initiatorname.none; rm -f /etc/multipath/wwids; rmdir /etc/multipath; true' >/dev/null 2>&1 || true
-	H 'haznedar uninstall --yes; zpool destroy -f data; umount /srv/haznedar/data; for m in /sys/block/md*/md/array_state; do echo clear > $m; done; for d in /dev/vd[bcd]?* /dev/vdb /dev/vdc /dev/vdd; do test -b $d && wipefs -a $d; done; rm -rf /root/restic-repo; true' >/dev/null 2>&1 || true
+	H "$SVC" 'sv stop iscsid iscsid.socket; test -f /root/initiatorname.bak && mv /root/initiatorname.bak /etc/iscsi/initiatorname.iscsi; test -f /root/initiatorname.none && rm -f /etc/iscsi/initiatorname.iscsi /root/initiatorname.none; rm -f /etc/multipath/wwids; rmdir /etc/multipath; true' >/dev/null 2>&1 || true
+	H 'haznedar uninstall --yes; zpool destroy -f data; umount /srv/haznedar/data; for m in /sys/block/md*/md/array_state; do echo clear > $m; done; for d in /dev/vd[bcd]?* /dev/vdb /dev/vdc /dev/vdd; do test -b $d || continue; wipefs -a $d || { n=$(($(blockdev --getsz $d) / 2048)); dd if=/dev/zero of=$d bs=1M count=8; dd if=/dev/zero of=$d bs=1M seek=$((n - 8)) count=8; }; done; for d in vdb vdc vdd; do blockdev --rereadpt /dev/$d; done; rm -rf /root/restic-repo; true' >/dev/null 2>&1 || true
 fi
 $L put "$VM" dev/lab/snapshot.sh /root/snapshot.sh
 H 'test -f /root/before.txt || sh /root/snapshot.sh /root/before.txt'
 step "install"
-$L put "$VM" dist/haznedar-linux-amd64 /tmp/hz
+BIN=dist/haznedar-linux-amd64; H 'test -f /etc/alpine-release' && BIN=dist/haznedar-linux-amd64-musl
+$L put "$VM" "$BIN" /tmp/hz
 $L put "$VM" scripts/install.sh /tmp/install.sh
 H 'sh /tmp/install.sh --binary /tmp/hz >/dev/null; rc=$?; rm -f /tmp/hz /tmp/install.sh; exit $rc' || fail install
 
@@ -172,7 +175,7 @@ if ! H 'grep -qiE "^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config.d/" /etc
 	# OpenSSH before 8.2 (RHEL 8 family): Haznedar does not edit sshd_config itself; it says
 	# what the admin has to add. The admin does, and takes it out again after the uninstall.
 	OUT=$(H "$SFTP_ON" 2>&1) && fail "sftp on without the Include" || { echo "$OUT" | grep -q "does not include" && pass "SFTP refused with the reason" || fail "sftp: $OUT"; }
-	H 'cp -a /etc/ssh/sshd_config /root/sshd_config.orig && sed -i "1i Include /etc/ssh/sshd_config.d/*.conf" /etc/ssh/sshd_config && { test -d /etc/ssh/sshd_config.d || { mkdir /etc/ssh/sshd_config.d && touch /root/sshd_config.d.made; }; } && systemctl reload sshd'
+	H "$SVC" 'cp -a /etc/ssh/sshd_config /root/sshd_config.orig && sed -i "1i Include /etc/ssh/sshd_config.d/*.conf" /etc/ssh/sshd_config && { test -d /etc/ssh/sshd_config.d || { mkdir /etc/ssh/sshd_config.d && touch /root/sshd_config.d.made; }; } && sv reload sshd'
 fi
 H "$SFTP_ON" >/dev/null || fail "sftp on"
 H 'sshd -T -C user=alice,host=x,addr=127.0.0.1 | grep -qi "^forcecommand internal-sftp"' && pass "alice: SFTP only" || fail "no ForceCommand for alice"
@@ -187,7 +190,7 @@ rm -f "$ASK"
 
 step "S3 (Versity Gateway) used through rclone by a cloud sync task"
 H "haznedar service-set s3 '{\"enabled\":true,\"settings\":{\"share\":\"objects\",\"accessKey\":\"labaccesskey1\",\"secretKey\":\"labsecretkey1234567890\"}}'" >/dev/null || fail "s3 on"
-H 'systemctl is-active haznedar-s3' | grep -q active && pass "S3 service running" || fail "S3 not running: $(H 'journalctl -u haznedar-s3 -n 20 --no-pager')"
+H "$SVC" 'sv is-active haznedar-s3' | grep -q active && pass "S3 service running" || fail "S3 not running: $(H 'journalctl -u haznedar-s3 -n 20 --no-pager 2>/dev/null || grep haznedar-s3 /var/log/messages | tail -n 20')"
 if [ -z "${NO_RESTIC_RCLONE:-}" ]; then
 H "haznedar cloud-save '{\"name\":\"local-s3\",\"type\":\"s3\",\"settings\":{\"provider\":\"Other\",\"access_key_id\":\"labaccesskey1\",\"secret_access_key\":\"labsecretkey1234567890\",\"endpoint\":\"https://127.0.0.1:9000\",\"skip_tls_verify\":\"true\"}}'" >/dev/null || fail "cloud account"
 H "haznedar task-save '{\"id\":\"sync1\",\"name\":\"docs to s3\",\"kind\":\"sync\",\"share\":\"docs\",\"enabled\":true,\"schedule\":{\"every\":\"manual\"},\"sync\":{\"remote\":\"local-s3\",\"path\":\"bucket1/docs\",\"direction\":\"push\",\"mode\":\"copy\"}}'" >/dev/null || fail "sync task"
@@ -199,13 +202,13 @@ fi
 step "discovery and DLNA"
 WSD=true; [ -n "${NO_WSD:-}" ] && WSD=false
 H "haznedar service-set discovery '{\"enabled\":true,\"settings\":{\"wsd\":$WSD,\"mdns\":true}}'" >/dev/null || fail "discovery on"
-H 'systemctl is-active avahi-daemon' | grep -q active && pass "mDNS running" || fail "avahi not running"
+H "$SVC" 'sv is-active avahi-daemon' | grep -q active && pass "mDNS running" || fail "avahi not running"
 if [ "$WSD" = true ]; then
-	H 'systemctl is-active wsdd wsdd-server 2>/dev/null | grep -q "^active"' && pass "WS-Discovery running" || fail "wsdd not running"
+	H "$SVC" 'sv is-active wsdd wsdd-server 2>/dev/null | grep -q "^active"' && pass "WS-Discovery running" || fail "wsdd not running"
 fi
 if [ -z "${NO_DLNA:-}" ]; then
 	H "haznedar service-set dlna '{\"enabled\":true,\"settings\":{\"shares\":[{\"share\":\"docs\"}]}}'" >/dev/null || fail "dlna on"
-	H 'systemctl is-active minidlna' | grep -q active && pass "DLNA running" || fail "minidlna not running"
+	H "$SVC" 'sv is-active minidlna' | grep -q active && pass "DLNA running" || fail "minidlna not running"
 fi
 
 step "iSCSI volume, connected from the VM itself"
@@ -216,7 +219,7 @@ else
 	H 'command -v iscsiadm >/dev/null' || fail "open-iscsi missing in the VM image"
 	# The initiator name is made when iscsid first starts: keep the file as it was for the
 	# uninstall comparison.
-	H 'if test -f /etc/iscsi/initiatorname.iscsi; then cp -a /etc/iscsi/initiatorname.iscsi /root/initiatorname.bak; else touch /root/initiatorname.none; fi; systemctl start iscsid; sleep 1'
+	H "$SVC" 'if test -f /etc/iscsi/initiatorname.iscsi; then cp -a /etc/iscsi/initiatorname.iscsi /root/initiatorname.bak; else touch /root/initiatorname.none; fi; sv start iscsid; sleep 1'
 	INI=$(H "sed -n 's/^InitiatorName=//p' /etc/iscsi/initiatorname.iscsi")
 	H "haznedar volume-create '{\"name\":\"vol1\",\"pool\":\"data\",\"size\":536870912,\"thin\":true,\"initiators\":[\"$INI\"]}'" >/dev/null || fail "volume"
 	IQN=$(H 'haznedar volumes' | js "d[0]['iqn']")
@@ -227,8 +230,10 @@ else
 	H 'haznedar volumes' | js "d[0]['sessions'][0]['initiator']" | grep -q "$INI" && pass "session shown" || fail "session not shown"
 	H "iscsiadm -m node -T $IQN -p 127.0.0.1 --logout >/dev/null; iscsiadm -m node -o delete -T $IQN >/dev/null; iscsiadm -m discoverydb -t st -p 127.0.0.1 -o delete >/dev/null 2>&1; true"
 	H 'haznedar volume-delete vol1' >/dev/null || fail "volume delete"
-	H 'systemctl stop iscsid iscsid.socket; test -f /root/initiatorname.bak && mv /root/initiatorname.bak /etc/iscsi/initiatorname.iscsi; test -f /root/initiatorname.none && rm -f /etc/iscsi/initiatorname.iscsi /root/initiatorname.none; grep -q /etc/multipath/wwids /root/before.txt || rm -f /etc/multipath/wwids; rmdir /etc/multipath 2>/dev/null; true'
-	H "test -e $VDEV" && pass "volume data kept after delete ($VDEV)" || fail "volume data gone"
+	H "$SVC" 'sv stop iscsid iscsid.socket; test -f /root/initiatorname.bak && mv /root/initiatorname.bak /etc/iscsi/initiatorname.iscsi; test -f /root/initiatorname.none && rm -f /etc/iscsi/initiatorname.iscsi /root/initiatorname.none; grep -q /etc/multipath/wwids /root/before.txt || rm -f /etc/multipath/wwids; rmdir /etc/multipath 2>/dev/null; true'
+	# ZFS: the dataset (on OpenRC the /dev/zvol link goes with the volume's script).
+	if [ "$TYPE" = zfs ]; then KEPT="zfs list -H ${VDEV#/dev/zvol/}"; else KEPT="test -e $VDEV"; fi
+	H "$KEPT" >/dev/null && pass "volume data kept after delete ($VDEV)" || fail "volume data gone"
 	[ "$TYPE" = zfs ] || H "rm -f $VDEV; rmdir $(dirname "$VDEV") 2>/dev/null; true"
 fi
 
@@ -249,6 +254,6 @@ H 'haznedar share-delete docs --delete-data; haznedar share-delete objects --del
 H 'haznedar pool-remove data --destroy' >/dev/null || fail "pool destroy"
 H 'haznedar user-delete alice' >/dev/null || true
 H 'haznedar uninstall --yes' >/dev/null || fail "uninstall"
-H 'if test -f /root/sshd_config.orig; then mv /root/sshd_config.orig /etc/ssh/sshd_config; test -f /root/sshd_config.d.made && rmdir /etc/ssh/sshd_config.d 2>/dev/null; rm -f /root/sshd_config.d.made; systemctl reload sshd; fi'
+H "$SVC" 'if test -f /root/sshd_config.orig; then mv /root/sshd_config.orig /etc/ssh/sshd_config; test -f /root/sshd_config.d.made && rmdir /etc/ssh/sshd_config.d 2>/dev/null; rm -f /root/sshd_config.d.made; sv reload sshd; fi'
 H 'sh /root/snapshot.sh /root/after.txt'
 diff <(H cat /root/before.txt) <(H cat /root/after.txt) && pass "system identical to before install" || fail "system differs (diff above)"
