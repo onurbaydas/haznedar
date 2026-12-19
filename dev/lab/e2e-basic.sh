@@ -15,9 +15,12 @@ fail() { printf '\033[1;31mFAIL\033[0m %s\n' "$*"; exit 1; }
 step() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 
 step "deploy to $VM ($IP)"
-$L put "$VM" bin/haznedar /usr/local/bin/haznedar
+BIN=bin/haznedar; $L ssh "$VM" 'test -f /etc/alpine-release' && BIN=dist/haznedar-linux-amd64-musl
+$L put "$VM" "$BIN" /usr/local/bin/haznedar
 $L put "$VM" dev/lab/snapshot.sh /root/snapshot.sh
 $L ssh "$VM" 'sh /root/snapshot.sh /root/before.txt'
+# Alpine's busybox lsblk lacks what Haznedar reads: the install puts util-linux's in place.
+[ "$BIN" = bin/haznedar ] || $L ssh "$VM" 'haznedar install >/dev/null' || fail "install"
 
 step "create pool ($TYPE $LAYOUT $FS)"
 $L ssh "$VM" "haznedar pool-create '{\"name\":\"data\",\"type\":\"$TYPE\",\"layout\":\"$LAYOUT\",\"fs\":\"$FS\",\"disks\":[\"vdb\",\"vdc\",\"vdd\"]}'" || fail "pool create"
@@ -51,7 +54,7 @@ step "NFS from the client VM"
 $L ssh cli "mkdir -p /mnt/hz && mount -t nfs4 $IP:/srv/haznedar/data/media /mnt/hz && echo nfs >/mnt/hz/nfs.txt && grep -q 'smb test' /mnt/hz/e2e.txt && umount /mnt/hz" && pass "NFS read/write" || fail "NFS"
 
 step "reboot"
-$L ssh "$VM" 'systemctl reboot' || true
+$L ssh "$VM" 'systemctl reboot 2>/dev/null || reboot' || true
 sleep 20
 for _ in $(seq 1 40); do $L ssh "$VM" true 2>/dev/null && break; sleep 3; done
 $L ssh "$VM" 'haznedar pools' | grep -q '"health": "online"' && pass "pool online after reboot" || fail "pool after reboot"

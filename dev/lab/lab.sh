@@ -28,7 +28,7 @@ V() { virsh -q -c "$CONN" "$@"; }
 die() { echo "lab: $*" >&2; exit 1; }
 
 [ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N '' -C haznedar-lab -f "$KEY"
-SSHOPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5)
+SSHOPTS=(-i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5)
 
 ip_of() {
 	local mac
@@ -65,20 +65,27 @@ cmd_up() {
 	local tmp
 	tmp=$(mktemp -d)
 	trap 'rm -rf "$tmp"' RETURN
+	local lshell=/bin/bash unlock="" labextra="" boot=""
+	# Alpine: no bash in the base system, and its sshd (no PAM) refuses keys for a locked
+	# account, which is how tiny-cloud leaves it; "*" has no password but is not locked.
+	case $distro in alpine*) lshell=/bin/sh unlock=$'\n    lock_passwd: false\n    passwd: "*"' labextra=$'\n    doas: ["permit nopass lab"]'
+		# root exists already, so its locked "!*" stays: unlock it the same way.
+		boot=$'bootcmd:\n  - sed -i -E \'s/^root:![^:]*:/root:*:/\' /etc/shadow\n' ;;
+	esac
 	cat >"$tmp/user-data" <<UD
 #cloud-config
 hostname: hz-$name
 disable_root: false
 ssh_pwauth: false
 users:
-  - name: root
+  - name: root$unlock
     ssh_authorized_keys: ["$(cat "$KEY.pub")"]
   - name: lab
     sudo: ALL=(ALL) NOPASSWD:ALL
-    shell: /bin/bash
+    shell: $lshell$unlock$labextra
     ssh_authorized_keys: ["$(cat "$KEY.pub")"]
-runcmd:
-  - [sh, -c, "sed -i 's/^#*PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config; (systemctl restart sshd || systemctl restart ssh) 2>/dev/null || true"]
+${boot}runcmd:
+  - [sh, -c, "sed -i 's/^#*PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config; (systemctl restart sshd || systemctl restart ssh || rc-service sshd restart) 2>/dev/null || true"]
 UD
 	printf 'instance-id: hz-%s\nlocal-hostname: hz-%s\n' "$name" "$name" >"$tmp/meta-data"
 	local mk
@@ -87,13 +94,16 @@ UD
 	upload "$tmp/seed.iso" "hz-$name-seed.iso"
 	local pp
 	pp=$(V pool-dumpxml "$POOL" | sed -n 's|.*<path>\(.*\)</path>.*|\1|p' | head -n1)
+	# Alpine's virt kernel has no IDE CD-ROM driver: its seed goes in as a virtio disk (vde).
+	local seed="path=$pp/hz-$name-seed.iso,device=cdrom"
+	case $distro in alpine*) seed="path=$pp/hz-$name-seed.iso,device=disk,bus=virtio,format=raw,readonly=on" ;; esac
 	virt-install -q --connect "$CONN" --name "hz-$name" --memory 2048 --vcpus 2 --cpu host-passthrough \
 		--osinfo detect=on,require=off --import --graphics none --noautoconsole \
 		--disk "path=$pp/hz-$name.qcow2,bus=virtio,discard=unmap" \
 		--disk "path=$pp/hz-$name-vdb.qcow2,bus=virtio,discard=unmap,serial=HZLAB-$name-B" \
 		--disk "path=$pp/hz-$name-vdc.qcow2,bus=virtio,discard=unmap,serial=HZLAB-$name-C" \
 		--disk "path=$pp/hz-$name-vdd.qcow2,bus=virtio,discard=unmap,serial=HZLAB-$name-D" \
-		--disk "path=$pp/hz-$name-seed.iso,device=cdrom" \
+		--disk "$seed" \
 		--network network=default,model=virtio
 	echo -n "waiting for hz-$name"
 	local ip=""

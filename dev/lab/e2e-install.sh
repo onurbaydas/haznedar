@@ -34,12 +34,13 @@ job() { # job METHOD PATH JSON: start a job, wait for it, succeed if it worked
 }
 
 step "administrator account (the admin's own, before Haznedar)"
-$L ssh "$VM" "id hzadmin >/dev/null 2>&1 || { G=\$(getent group sudo >/dev/null && echo sudo || echo wheel); getent group \$G >/dev/null || groupadd -r \$G; useradd -m -G \$G hzadmin; }; echo 'hzadmin:$PW' | chpasswd"
+$L ssh "$VM" "id hzadmin >/dev/null 2>&1 || { G=\$(getent group sudo >/dev/null && echo sudo || echo wheel); if command -v useradd >/dev/null; then getent group \$G >/dev/null || groupadd -r \$G; useradd -m -G \$G hzadmin; else adduser -D hzadmin && addgroup hzadmin \$G; fi; }; echo 'hzadmin:$PW' | chpasswd"
 $L put "$VM" dev/lab/snapshot.sh /root/snapshot.sh
 $L ssh "$VM" 'sh /root/snapshot.sh /root/before.txt'
 
 step "one-command install"
-$L put "$VM" dist/haznedar-linux-amd64 /tmp/haznedar-linux-amd64
+BIN=dist/haznedar-linux-amd64; $L ssh "$VM" 'test -f /etc/alpine-release' && BIN=dist/haznedar-linux-amd64-musl
+$L put "$VM" "$BIN" /tmp/haznedar-linux-amd64
 $L put "$VM" scripts/install.sh /tmp/install.sh
 $L ssh "$VM" 'sh /tmp/install.sh --binary /tmp/haznedar-linux-amd64; rc=$?; rm -f /tmp/install.sh /tmp/haznedar-linux-amd64; exit $rc' || fail "install"
 curl -sk "$URL/healthz" | grep -q '"ok":true' && pass "service answers on $URL" || fail "no answer on $URL"
@@ -51,7 +52,7 @@ api GET /system >/dev/null; [ "$(cat "$J/code")" = 401 ] && pass "API refuses wi
 api POST /auth/login '{"user":"hzadmin","password":"wrong"}' >/dev/null; [ "$(cat "$J/code")" = 401 ] && pass "wrong password refused" || fail "wrong password: $(cat "$J/code")"
 api POST /auth/login '{"user":"nobody","password":"x"}' >/dev/null; [ "$(cat "$J/code")" = 401 ] && pass "non-admin refused" || fail "non-admin: $(cat "$J/code")"
 CSRF=$(api POST /auth/login "{\"user\":\"hzadmin\",\"password\":\"$PW\"}" | jq -r .csrf)
-[ "$(cat "$J/code")" = 200 ] && [ -n "$CSRF" ] && pass "PAM sign-in with a system account" || fail "sign-in: $(cat "$J/body")"
+[ "$(cat "$J/code")" = 200 ] && [ -n "$CSRF" ] && pass "sign-in with a system account" || fail "sign-in: $(cat "$J/body")"
 api GET /system | jq -e '.host.os.pretty' >/dev/null && pass "system info" || fail "system info"
 SAVED=$CSRF; CSRF=bad; api POST /users '{"name":"x"}' >/dev/null; CSRF=$SAVED
 [ "$(cat "$J/code")" = 403 ] && pass "request without the CSRF token refused" || fail "CSRF: $(cat "$J/code")"
@@ -66,7 +67,7 @@ smbclient "//$IP/docs" -U 'bob%B0b-Passw0rd' -c "put $J/f.txt f.txt" >/dev/null 
 $L ssh "$VM" 'haznedar shares' | grep -q '"docs"' && pass "CLI works through the daemon" || fail "CLI via daemon"
 
 step "reboot"
-$L ssh "$VM" 'systemctl reboot' || true
+$L ssh "$VM" 'systemctl reboot 2>/dev/null || reboot' || true
 sleep 20
 for _ in $(seq 1 60); do curl -sk "$URL/healthz" | grep -q ok && break; sleep 3; done
 curl -sk "$URL/healthz" | grep -q '"ok":true' && pass "service back after reboot" || fail "service after reboot"
