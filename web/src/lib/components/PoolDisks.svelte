@@ -62,7 +62,7 @@
     {#if !free.length}<div class="notice info">{t('No free disks. Connect a disk first; disks that hold data are offered too, after a confirmation.')}</div>{/if}
     <table><tbody>
       {#each free as d}
-        <tr><td style="width:1%"><input type={single ? 'radio' : 'checkbox'} name="nd" checked={chosen.includes(d.name)} onchange={() => pick(d.name)} /></td>
+        <tr><td style="width:1%"><input type={single ? 'radio' : 'checkbox'} name="nd" aria-label={d.name} checked={chosen.includes(d.name)} onchange={() => pick(d.name)} /></td>
           <td><strong>{d.name}</strong> <span class="muted">{d.model || ''}</span></td><td>{bytes(d.size)}</td>
           <td>{#if d.state === 'data'}<span class="badge b-warn">{t('Has data')}</span> <span class="muted small">{d.reason}</span>{/if}</td></tr>
       {/each}

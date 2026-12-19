@@ -24,7 +24,7 @@
     <table><tbody>
       {#each found as f}
         <tr class:sel={chosen === f}>
-          <td style="width:1%"><input type="radio" name="ad" disabled={!f.usable} checked={chosen === f} onchange={() => pick(f)} /></td>
+          <td style="width:1%"><input type="radio" name="ad" aria-label={f.label || f.id} disabled={!f.usable} checked={chosen === f} onchange={() => pick(f)} /></td>
           <td><strong>{f.label || f.id}</strong> <span class="badge b-muted">{t(kindName[f.kind] || f.kind)}{f.fs ? ' · ' + f.fs : ''}</span>
             {#if f.encrypted}<span class="badge b-info">🔒</span>{/if}{#if f.state}<span class="badge b-muted">{f.state}</span>{/if}
             <div class="muted small mono">{list(f.devices).join(', ')}{f.mountpoint ? ' · ' + f.mountpoint : ''}</div>

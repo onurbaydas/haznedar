@@ -81,7 +81,7 @@
         </div>
         <div class="row muted"><span>{t('{used} used of {size}', { used: bytes(p.used), size: bytes(p.size) })}</span><span>·</span><span class="mono">{p.mountpoint}</span>
           {#if p.activity}<span class="badge b-info">{p.activity}</span>{/if}</div>
-        <div class="bar" class:warn={p.size && p.used / p.size > 0.85}><i style="width:{p.size ? Math.min(100, p.used / p.size * 100) : 0}%"></i></div>
+        <div class="bar" class:warn={p.size && p.used / p.size > 0.85} role="meter" aria-valuemin="0" aria-valuemax={p.size} aria-valuenow={p.used} aria-valuetext={t('{used} used of {size}', { used: bytes(p.used), size: bytes(p.size) })} aria-label={p.name}><i style="width:{p.size ? Math.min(100, p.used / p.size * 100) : 0}%"></i></div>
         {#each p.problems || [] as pr}<div class="notice warn">{pr}</div>{/each}
         <details><summary>{t('Disks and details')}</summary>
           <table><thead><tr><th>{t('Disk')}</th><th>{t('Role')}</th><th>{t('State')}</th></tr></thead>

@@ -75,7 +75,7 @@
       {:else}<tr><td class="muted">{t('No tokens.')}</td></tr>{/each}
     </tbody></table>
     <form class="row top" onsubmit={(e) => { e.preventDefault(); addToken() }}>
-      <input style="max-width: 320px" bind:value={newToken} placeholder={t('What will use it? e.g. backup script')} />
+      <input style="max-width: 320px" aria-label={t('What the new token is for')} bind:value={newToken} placeholder={t('What will use it? e.g. backup script')} />
       <button disabled={!newToken}>{t('Create token')}</button></form>
   </section>
 

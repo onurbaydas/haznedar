@@ -57,7 +57,7 @@
     <p class="muted small">{on ? t('Older snapshots are deleted automatically once more than the number to keep exist. Snapshots you take yourself are never deleted automatically.') : t('Automatic snapshots are off. Turning a schedule off keeps the snapshots it already took.')}</p>
 
     <h3>{t('Take a snapshot now')}</h3>
-    <div class="row"><input style="max-width: 420px" bind:value={note} placeholder={t('Note (optional), e.g. before the big reorganisation')} />
+    <div class="row"><input style="max-width: 420px" aria-label={t('Note for the snapshot')} bind:value={note} placeholder={t('Note (optional), e.g. before the big reorganisation')} />
       <button disabled={busy} onclick={take}>{t('Take snapshot')}</button></div>
 
     {#if error}<div class="notice bad">{error}</div>{/if}

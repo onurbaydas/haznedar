@@ -36,7 +36,7 @@
   {#if loaded}
     <section class="tiles">
       <div class="tile"><span class="k">{t('Capacity')}</span><span class="v">{bytes(total)}</span>
-        <div class="bar" class:warn={total && used / total > 0.85}><i style="width:{total ? Math.min(100, used / total * 100) : 0}%"></i></div>
+        <div class="bar" class:warn={total && used / total > 0.85} role="meter" aria-valuemin="0" aria-valuemax={total} aria-valuenow={used} aria-valuetext={t('{used} used of {size}', { used: bytes(used), size: bytes(total) })} aria-label={t('Capacity')}><i style="width:{total ? Math.min(100, used / total * 100) : 0}%"></i></div>
         <span class="s">{t('{used} used', { used: bytes(used) })}</span></div>
       <div class="tile"><span class="k">{t('Pools')}</span><span class="v">{pools.length}</span><span class="s">{pools.filter(p => p.health === 'online').length} {t('healthy')}</span></div>
       <div class="tile"><span class="k">{t('Disks')}</span><span class="v">{disks.length}</span><span class="s">{t('{n} free', { n: disks.filter(d => d.state === 'free').length })}</span></div>

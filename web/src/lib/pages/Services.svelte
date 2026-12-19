@@ -141,7 +141,7 @@
       {#each shares as sh}
         <div class="row"><label class="check"><input type="checkbox" checked={dlnaHas(sh.name)} onchange={() => dlnaToggle(sh.name)} /> {sh.name}</label>
           {#if dlnaHas(sh.name)}{@const d = s.shares.find((x: any) => x.share === sh.name)}
-            <select bind:value={d.kind}><option value="">{t('Everything')}</option><option value="video">{t('Videos')}</option><option value="audio">{t('Music')}</option><option value="pictures">{t('Pictures')}</option></select>{/if}</div>
+            <select aria-label={t('What to show from {name}', { name: sh.name })} bind:value={d.kind}><option value="">{t('Everything')}</option><option value="video">{t('Videos')}</option><option value="audio">{t('Music')}</option><option value="pictures">{t('Pictures')}</option></select>{/if}</div>
       {/each}
       <div class="notice info">{t('Everyone on the network can see these shares through DLNA, without a password.')}</div>
     {:else if editing.svc.id === 'ftp' || editing.svc.id === 'sftp'}

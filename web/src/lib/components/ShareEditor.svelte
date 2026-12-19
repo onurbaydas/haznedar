@@ -56,12 +56,12 @@
     <tbody>
       {#each humans as u}
         <tr><td>☺ {u.name}{#if u.fullName} <span class="muted">{u.fullName}</span>{/if}{#if !u.smb && s.smb.enabled}<div class="muted small">{t('has no SMB password yet')}</div>{/if}</td>
-          <td><select value={s.users[u.name] || ''} onchange={(e) => setAccess('users', u.name, (e.target as HTMLSelectElement).value)}>
+          <td><select aria-label={t('Access for {name}', { name: u.name })} value={s.users[u.name] || ''} onchange={(e) => setAccess('users', u.name, (e.target as HTMLSelectElement).value)}>
             <option value="">{t('No access')}</option><option value="ro">{t('Read only')}</option><option value="rw">{t('Read and write')}</option></select></td></tr>
       {/each}
       {#each groups as g}
         <tr><td>👥 {g.name} <span class="muted">{t('group')}</span></td>
-          <td><select value={s.groups[g.name] || ''} onchange={(e) => setAccess('groups', g.name, (e.target as HTMLSelectElement).value)}>
+          <td><select aria-label={t('Access for {name}', { name: g.name })} value={s.groups[g.name] || ''} onchange={(e) => setAccess('groups', g.name, (e.target as HTMLSelectElement).value)}>
             <option value="">{t('No access')}</option><option value="ro">{t('Read only')}</option><option value="rw">{t('Read and write')}</option></select></td></tr>
       {/each}
     </tbody>

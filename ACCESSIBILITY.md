@@ -16,6 +16,8 @@ been done, what has not been checked, and how to tell us what is in the way.
   the page behind cannot be reached while it is open.
 - **Language**: the page's `lang` follows the chosen language (English or Turkish), so screen
   readers use the right voice.
+- **Bars** (capacity, pool use) are meters with their value ("1.2 TB used of 4 TB") for
+  assistive technology.
 - **Text, not only colour**: states such as "Online", "Healthy" or "Last run worked" are
   written out next to their colour.
 - **Zoom and small screens**: the layout reflows down to phone width (checked at 390 px);
@@ -24,8 +26,11 @@ been done, what has not been checked, and how to tell us what is in the way.
 ## Not checked yet
 
 - Nobody has used Haznedar with a screen reader (NVDA, JAWS, VoiceOver, Orca) from start to end.
-- No automated audit (axe, Lighthouse) runs in CI yet.
-- Charts and progress bars may not say their values to assistive technology everywhere.
+- Automated checks are basic: `dev/shots/a11y.mjs` runs in CI on the demo build and opens
+  every page and the forms and dialogs behind its buttons. It finds form fields without a
+  label, buttons and links without a name, images without alt text, ids used twice, bars that
+  do not tell their value and headings that skip a level. It is not a full audit such as axe
+  or Lighthouse, and it cannot tell whether something makes sense when it is read out.
 
 ## Tell us
 
