@@ -85,6 +85,26 @@ Tested on 2026-12-09, each time comparing the system with a snapshot taken befor
 | AlmaLinux 9 | dnf, 0.3.0 → 0.3.1 | refused; after `haznedar uninstall` removed | identical |
 | openSUSE Tumbleweed | zypper | — | identical |
 
+### Arch Linux (AUR)
+
+[`packaging/aur`](../packaging/aur) holds a `haznedar-bin` PKGBUILD. It downloads the release
+binary and the man page, checks them against the release's SHA-256 sums, and puts them in place.
+Unlike the `.deb` and `.rpm`, it runs nothing: pacman has no way to stop a removal, so Haznedar's
+own setup and its undoing stay in your hands.
+
+```sh
+git clone https://github.com/onurbaydas/haznedar && cd haznedar/packaging/aur
+makepkg -si                 # needs base-devel
+sudo haznedar install       # set it up (recorded in the ledger)
+# to remove:
+sudo haznedar uninstall     # undo every change; your data stays
+sudo pacman -R haznedar-bin
+```
+
+Tested on 2026-12-19 on Arch Linux: built with `makepkg`, set up, signed in over HTTPS, undone
+and removed; the system was identical to a snapshot taken before. The package is not on the AUR
+itself yet.
+
 ## Package repository
 
 GitHub Pages serves a signed apt repository and a signed rpm repository at

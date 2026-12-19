@@ -1,0 +1,16 @@
+post_install() {
+  echo '>>> Set Haznedar up with:  sudo haznedar install'
+  echo '>>> It is then at https://<this server>:8421'
+}
+
+post_upgrade() {
+  echo '>>> If Haznedar is set up, finish the upgrade with:  sudo haznedar install'
+}
+
+pre_remove() {
+  if [ -d /var/lib/haznedar ]; then
+    echo '>>> Haznedar is still set up. To undo its changes (your data stays), run'
+    echo '>>>   sudo haznedar uninstall'
+    echo '>>> before removing the package, or reinstall the package and run it then.'
+  fi
+}

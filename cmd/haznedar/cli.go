@@ -260,7 +260,7 @@ func uninstall(ctx context.Context, a *app.App, stateDir string, yes, fromPackag
 	syscall.Sync()
 	if self, _ := os.Executable(); self == app.PackagedPath && !fromPackage {
 		fmt.Println("All changes were undone. The program itself came from a package: remove it with")
-		fmt.Println("apt remove haznedar, dnf remove haznedar or zypper remove haznedar.")
+		fmt.Println("apt remove haznedar, dnf remove haznedar, zypper remove haznedar or pacman -R haznedar-bin.")
 		return nil
 	}
 	fmt.Println("All changes were undone. Haznedar is removed.")

@@ -89,7 +89,11 @@ func install(ctx context.Context, stateDir string) error {
 	fmt.Println()
 	fmt.Println("Sign in with root or an account in one of the groups wheel, sudo, admin or haznedar-admins.")
 	fmt.Println("The browser warns about the certificate on the first visit: it is this server's own, made at install.")
-	if binary == nil {
+	if _, err := os.Stat("/var/lib/pacman/local"); binary == nil && err == nil {
+		// pacman runs no uninstall of its own when the AUR package is removed.
+		fmt.Println("To remove Haznedar and every change it made (your data stays): sudo haznedar uninstall,")
+		fmt.Println("then pacman -R haznedar-bin.")
+	} else if binary == nil {
 		fmt.Println("To remove Haznedar and every change it made (your data stays): remove the haznedar package")
 		fmt.Println("(if Haznedar installed packages for features, run sudo haznedar uninstall first).")
 	} else {
