@@ -143,6 +143,10 @@ func downloadVersity(ctx context.Context, arch string) ([]byte, error) {
 	}
 }
 
+// s3Unit is the gateway's unit. The certificate and key are Haznedar's (root only); the
+// service gets a copy in its own runtime directory, which systemd removes when it stops.
+// LoadCredential= would do the same, but only from systemd 247 on (RHEL 8 has 239); the "+"
+// prefix, which runs the copy with full privileges, works from 231 on.
 func s3Unit(x *S3, root, stateDir string) string {
 	return fmt.Sprintf(`# Written by Haznedar; removed when S3 is turned off.
 [Unit]
@@ -156,9 +160,10 @@ RequiresMountsFor=%s
 User=%s
 Group=%s
 EnvironmentFile=%s
-LoadCredential=tls.crt:%s/tls.crt
-LoadCredential=tls.key:%s/tls.key
-ExecStart=%s --port :%d --cert ${CREDENTIALS_DIRECTORY}/tls.crt --key ${CREDENTIALS_DIRECTORY}/tls.key posix %s
+RuntimeDirectory=haznedar-s3
+RuntimeDirectoryMode=0700
+ExecStartPre=+/usr/bin/install -m 0400 -o %s -g %s %s/tls.crt %s/tls.key /run/haznedar-s3/
+ExecStart=%s --port :%d --cert /run/haznedar-s3/tls.crt --key /run/haznedar-s3/tls.key posix %s
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=yes
@@ -169,7 +174,7 @@ PrivateTmp=yes
 
 [Install]
 WantedBy=multi-user.target
-`, versityVersion, root, S3User, S3User, S3Env, stateDir, stateDir, VersityBin, x.Port, root, root)
+`, versityVersion, root, S3User, S3User, S3Env, S3User, S3User, stateDir, stateDir, VersityBin, x.Port, root, root)
 }
 
 func s3Plan(env Env, s any) engine.Plan {
