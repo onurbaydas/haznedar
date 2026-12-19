@@ -1,0 +1,16 @@
+{
+   "blockdevices": [
+      {"name": "sr0", "type": "rom", "size": "378880", "model": "QEMU DVD-ROM    ", "serial": "QM00001", "vendor": "QEMU    ", "tran": "ata", "rota": "1", "rm": "1", "ro": "0", "fstype": "iso9660", "label": "cidata", "uuid": "2026-12-19-12-22-29-00", "mountpoint": null},
+      {"name": "vda", "type": "disk", "size": "25769803776", "model": null, "serial": null, "vendor": "0x1af4", "tran": null, "rota": "1", "rm": "0", "ro": "0", "fstype": null, "label": null, "uuid": null, "mountpoint": null,
+         "children": [
+            {"name": "vda1", "type": "part", "size": "1048576", "model": null, "serial": null, "vendor": null, "tran": null, "rota": "1", "rm": "0", "ro": "0", "fstype": null, "label": null, "uuid": null, "mountpoint": null},
+            {"name": "vda2", "type": "part", "size": "209715200", "model": null, "serial": null, "vendor": null, "tran": null, "rota": "1", "rm": "0", "ro": "0", "fstype": "vfat", "label": null, "uuid": "16CF-317A", "mountpoint": "/boot/efi"},
+            {"name": "vda3", "type": "part", "size": "1073741824", "model": null, "serial": null, "vendor": null, "tran": null, "rota": "1", "rm": "0", "ro": "0", "fstype": "xfs", "label": null, "uuid": "b65da9a9-e438-4632-af6c-7154d1175051", "mountpoint": "/boot"},
+            {"name": "vda4", "type": "part", "size": "24484232704", "model": null, "serial": null, "vendor": null, "tran": null, "rota": "1", "rm": "0", "ro": "0", "fstype": "xfs", "label": null, "uuid": "d554c167-10dc-4f4e-8ff7-2d6436316c78", "mountpoint": "/"}
+         ]
+      },
+      {"name": "vdb", "type": "disk", "size": "4294967296", "model": null, "serial": "HZLAB-alma8-B", "vendor": "0x1af4", "tran": null, "rota": "1", "rm": "0", "ro": "0", "fstype": null, "label": null, "uuid": null, "mountpoint": null},
+      {"name": "vdc", "type": "disk", "size": "4294967296", "model": null, "serial": "HZLAB-alma8-C", "vendor": "0x1af4", "tran": null, "rota": "1", "rm": "0", "ro": "0", "fstype": null, "label": null, "uuid": null, "mountpoint": null},
+      {"name": "vdd", "type": "disk", "size": "4294967296", "model": null, "serial": "HZLAB-alma8-D", "vendor": "0x1af4", "tran": null, "rota": "1", "rm": "0", "ro": "0", "fstype": null, "label": null, "uuid": null, "mountpoint": null}
+   ]
+}

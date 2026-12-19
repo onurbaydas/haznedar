@@ -120,14 +120,38 @@ const lsblkCols = "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,VENDOR,TRAN,ROTA,RM,RO,FSTYP
 // ListDisks returns every whole disk with its state.
 func ListDisks(ctx context.Context, r sysrun.Runner) ([]Disk, error) {
 	out, err := sysrun.Run(ctx, r, "lsblk", "-J", "-b", "-o", lsblkCols+",MOUNTPOINTS")
+	if err == nil {
+		return parseLsblk([]byte(out), byIDLinks(), swapDevices())
+	}
+	if out, err = sysrun.Run(ctx, r, "lsblk", "-J", "-b", "-o", lsblkCols); err == nil {
+		return parseLsblk([]byte(out), byIDLinks(), swapDevices())
+	}
+	// util-linux before 2.33 (RHEL 8 family) has no PATH and PTTYPE columns: the path is
+	// /dev/NAME, and a partition table with no partitions is asked of blkid, so such a disk is
+	// still not offered as free.
+	out, err = sysrun.Run(ctx, r, "lsblk", "-J", "-b", "-o", lsblkColsOld)
 	if err != nil {
-		out, err = sysrun.Run(ctx, r, "lsblk", "-J", "-b", "-o", lsblkCols)
-		if err != nil {
-			return nil, err
+		return nil, err
+	}
+	disks, err := parseLsblk([]byte(out), byIDLinks(), swapDevices())
+	if err != nil {
+		return nil, err
+	}
+	for i, d := range disks {
+		if d.State != DiskFree {
+			continue
+		}
+		pt, _ := sysrun.Run(ctx, r, "blkid", "-p", "-o", "value", "-s", "PTTYPE", d.Path)
+		if pt = strings.TrimSpace(pt); pt != "" {
+			disks[i].State, disks[i].Reason = DiskData, "has a partition table"
+			disks[i].Usage = append(disks[i].Usage, pt+" partition table")
 		}
 	}
-	return parseLsblk([]byte(out), byIDLinks(), swapDevices())
+	return disks, nil
 }
+
+// lsblkColsOld are the columns util-linux 2.32 knows (AlmaLinux and Rocky 8).
+const lsblkColsOld = "NAME,TYPE,SIZE,MODEL,SERIAL,VENDOR,TRAN,ROTA,RM,RO,FSTYPE,LABEL,UUID,MOUNTPOINT"
 
 func parseLsblk(b []byte, byID map[string]string, swaps map[string]bool) ([]Disk, error) {
 	var doc struct {

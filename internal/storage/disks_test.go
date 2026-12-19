@@ -34,6 +34,30 @@ func TestParseLsblkDebian13(t *testing.T) {
 	}
 }
 
+// util-linux 2.32 (AlmaLinux 8): no path or pttype, sizes and booleans as strings.
+func TestParseLsblkAlma8(t *testing.T) {
+	b, err := os.ReadFile("testdata/lsblk-alma8.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	disks, err := parseLsblk(b, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Disk{}
+	for _, d := range disks {
+		got[d.Name] = d
+	}
+	if got["vda"].State != DiskInUse || got["vda"].Path != "/dev/vda" {
+		t.Fatalf("system disk: %+v", got["vda"])
+	}
+	for _, n := range []string{"vdb", "vdc", "vdd"} {
+		if d := got[n]; d.State != DiskFree || d.Path != "/dev/"+n || d.Size != 4<<30 || !d.Rotational {
+			t.Fatalf("%s: %+v", n, d)
+		}
+	}
+}
+
 func TestClassifyMembersAndData(t *testing.T) {
 	js := `{"blockdevices":[
 	{"name":"sda","path":"/dev/sda","type":"disk","size":100,"rota":"1","rm":"0","ro":"0","fstype":"zfs_member","label":"tank","mountpoint":null},
