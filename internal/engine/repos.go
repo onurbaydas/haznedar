@@ -73,7 +73,9 @@ func (t *Tx) needOpenZFSRepo(ctx context.Context) error {
 		if err := t.done(rec); err != nil {
 			return err
 		}
-		if h.OS.Family != platform.RHEL {
+		if h.OS.Family != platform.RHEL || h.OS.ID == "centos" {
+			// CentOS Stream's kernel runs ahead of RHEL's kABI, so the kmods do not install
+			// there ("nothing provides kernel(...)", found on Stream 9): it keeps DKMS.
 			return nil
 		}
 		// zfs-release enables the DKMS repository; on the RHEL family the OpenZFS guide switches

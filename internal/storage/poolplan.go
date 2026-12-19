@@ -186,7 +186,8 @@ func kernelModules(req PoolRequest) []string {
 
 // ZFSNeedsBuild reports whether the ZFS kernel module has to be compiled on this host (DKMS):
 // Debian and Fedora ship only its source. Ubuntu has it in its kernel packages and the OpenZFS
-// repository for RHEL ships kABI-tracking kmods, so nothing is compiled there.
+// repository for RHEL ships kABI-tracking kmods, so nothing is compiled there, except on CentOS
+// Stream, whose kernel those kmods do not match.
 func ZFSNeedsBuild(ctx context.Context, h *platform.Host) bool {
 	if _, err := sysrun.Run(ctx, h.Runner, "modinfo", "zfs"); err == nil {
 		return false
@@ -196,6 +197,8 @@ func ZFSNeedsBuild(ctx context.Context, h *platform.Host) bool {
 		return !isUbuntu(h)
 	case platform.Fedora:
 		return true
+	case platform.RHEL:
+		return h.OS.ID == "centos"
 	}
 	return false
 }
@@ -219,6 +222,12 @@ func zfsModuleBuild(ctx context.Context, tx *engine.Tx, h *platform.Host) error 
 		return tx.NeedPackageNames(ctx, "zfs-dkms", "contrib", "zfs-dkms")
 	case platform.Fedora:
 		return tx.NeedPackageNames(ctx, "kernel-devel-"+h.Kernel, "", "kernel-devel-"+h.Kernel)
+	case platform.RHEL:
+		// CentOS Stream: DKMS itself comes from EPEL, as in the OpenZFS guide for EL.
+		if err := tx.NeedPackageNames(ctx, "kernel-devel-"+h.Kernel, "", "kernel-devel-"+h.Kernel); err != nil {
+			return err
+		}
+		return tx.NeedPackageNames(ctx, "dkms", "epel", "dkms")
 	}
 	return nil
 }
