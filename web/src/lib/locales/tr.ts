@@ -179,6 +179,7 @@ export const tr: Record<string, string> = {
   "Daily": "Günlük",
   "Weekly": "Haftalık",
   "Monthly": "Aylık",
+  "Yearly": "Yıllık",
   "how many to keep": "kaç tane saklansın",
   "Use the recommended schedule": "Önerilen zamanlamayı kullan",
   "Save schedule": "Zamanlamayı kaydet",

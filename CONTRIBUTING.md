@@ -56,7 +56,13 @@ dev/lab/lab.sh down deb13
 
 Strings are written in English in the code as `t('…')`; translations live in
 `web/src/lib/locales/<language>.ts`, keyed by the English text. Copy `tr.ts`, translate the
-values, and add the language to `languages` in `web/src/lib/i18n.svelte.ts`.
+values, and add the language to `languages` in `web/src/lib/i18n.svelte.ts`. `tr.ts` is the
+reference list: a new `t('…')` text needs an entry there and in every other language, which
+`node dev/i18n-check.mjs` checks (CI runs it), together with the `{placeholders}`.
+
+German, Spanish, French, Russian and most of Brazilian Portuguese are machine-assisted
+translations that no native speaker has reviewed yet. Corrections to them are very welcome: a
+pull request that changes only the values in one file is enough.
 
 ## Pull requests
 

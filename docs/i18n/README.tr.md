@@ -87,7 +87,7 @@ kalır.
   - E-posta, ntfy, Gotify, Telegram, Matrix, Pushover, Slack, Discord veya webhook ile uyarılar.
   - Prometheus metrikleri ([uyarı kuralları](../../contrib/prometheus) dahil).
 - **Sade dil, açık ya da koyu tema.** Hiç sunucu kurmamış biri için yazıldı; her ayrıntı bir tık
-  derinde. Türkçe ve İngilizce arayüz, CLI ve token'lı REST API. Linux hesaplarınızla giriş,
+  derinde. Türkçe ve İngilizce arayüz (Almanca, İspanyolca, Fransızca, Brezilya Portekizcesi ve Rusça makine destekli çevirilerle, anadili konuşanların gözden geçirmesini bekliyor), CLI ve token'lı REST API. Linux hesaplarınızla giriş,
   isteğe bağlı iki adımlı doğrulama.
 
 Kota, var olan havuzları devralma, UPS ve Active Directory gibi diğer her şey, neyin bittiği ve

@@ -43,7 +43,7 @@ Arch and openSUSE Tumbleweed.
 | Written, not yet run on a VM | adopting existing pools; ext4 quotas; replication to another server over SSH; restic and rclone with remote back ends other than S3; iSCSI on LVM thin volumes, CHAP |
 | Directory and UPS on real infrastructure | AD join and LDAP are written and their configuration is checked, but they have not been run against a real domain controller; NUT was not run against a UPS (no hardware in the lab) |
 | Project quotas | ext4/XFS project quotas, so a share on such a pool gets a hard size limit |
-| More languages | German next; the interface takes a language file per language |
+| Translations reviewed by native speakers | German, Spanish, French, Russian and most of Brazilian Portuguese are machine-assisted |
 | arm64 | the release script builds arm64 with an arm64 Go toolchain and qemu-user; published binaries stay amd64 until an arm64 machine has run the tests |
 | OpenRC and Alpine | the platform layer knows OpenRC and apk; the services Haznedar runs itself (WebDAV, S3) are systemd units so far |
 

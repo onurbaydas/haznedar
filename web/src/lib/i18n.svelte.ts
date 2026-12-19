@@ -2,18 +2,35 @@
 // translations live in locales/<lang>.ts keyed by the English text.
 import { tr } from './locales/tr'
 import { ptBR } from './locales/pt-BR'
+import { de } from './locales/de'
+import { es } from './locales/es'
+import { fr } from './locales/fr'
+import { ru } from './locales/ru'
 
-const dictionaries: Record<string, Record<string, string>> = { tr, 'pt-BR': ptBR }
+const dictionaries: Record<string, Record<string, string>> = { tr, 'pt-BR': ptBR, de, es, fr, ru }
 export const languages = [
   { id: 'en', name: 'English' },
-  { id: 'tr', name: 'Türkçe' },
+  { id: 'de', name: 'Deutsch' },
+  { id: 'es', name: 'Español' },
+  { id: 'fr', name: 'Français' },
   { id: 'pt-BR', name: 'Português do Brasil' },
+  { id: 'ru', name: 'Русский' },
+  { id: 'tr', name: 'Türkçe' },
 ]
 
 function initial(): string {
   const saved = localStorage.getItem('hz-lang')
   if (saved) return saved
-  return navigator.language.toLowerCase().startsWith('tr') ? 'tr' : 'en'
+  // The browser's language when there is a translation for it: "pt-BR" exactly, the others by
+  // their first part ("de-AT" is German).
+  for (const l of navigator.languages || [navigator.language]) {
+    const id = l.toLowerCase()
+    if (id === 'pt-br') return 'pt-BR'
+    const base = id.split('-')[0]
+    if (base !== 'pt' && dictionaries[base]) return base
+    if (base === 'en') return 'en'
+  }
+  return 'en'
 }
 
 export const lang = $state({ id: initial() })

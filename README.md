@@ -128,7 +128,7 @@ SMART health, scheduled self-tests and scrubs, alerts by e-mail, ntfy, Gotify, T
 </td>
 <td valign="top">
 <h3>🌗 Plain words, light or dark</h3>
-Written for people who have never set up a server, with every detail one click deeper. The web interface is available in English, Turkish, and partial Brazilian Portuguese, with light and dark themes. A CLI and REST API with tokens are available too. Sign in with your Linux account and optionally turn on two-step sign-in.
+Written for people who have never set up a server, with every detail one click deeper. The web interface is available in English and Turkish, and in German, Spanish, French, Brazilian Portuguese and Russian (machine-assisted translations awaiting review by native speakers), with light and dark themes. A CLI and REST API with tokens are available too. Sign in with your Linux account and optionally turn on two-step sign-in.
 <br><br><img src="docs/assets/screenshots/storage-dark.png" alt="Storage in the dark theme">
 </td>
 </tr>
@@ -242,7 +242,7 @@ against the same pretend NAS as the online demo. `go test ./...` runs anywhere.
 
 | ⏱️ | Pick one | What you touch |
 |---|---|---|
-| **As long as you like** | Translate the interface (a partial one helps too): [German](https://github.com/onurbaydas/haznedar/issues/6) · [Spanish](https://github.com/onurbaydas/haznedar/issues/7) · [French](https://github.com/onurbaydas/haznedar/issues/8) · [Russian](https://github.com/onurbaydas/haznedar/issues/9) · [Portuguese](https://github.com/onurbaydas/haznedar/issues/10) | one file of strings |
+| **As long as you like** | Review a machine-assisted translation of the interface as a native speaker: [German](https://github.com/onurbaydas/haznedar/issues/6) · [Spanish](https://github.com/onurbaydas/haznedar/issues/7) · [French](https://github.com/onurbaydas/haznedar/issues/8) · [Russian](https://github.com/onurbaydas/haznedar/issues/9) · [Portuguese](https://github.com/onurbaydas/haznedar/issues/10) | one file of strings |
 | **An evening** | [A man page](https://github.com/onurbaydas/haznedar/issues/31) · [an AUR package](https://github.com/onurbaydas/haznedar/issues/30) | docs, Go, packaging |
 | **A weekend** | Run what is written but not yet tested: [pool changes](https://github.com/onurbaydas/haznedar/issues/21) · [adopt and ext4 quotas](https://github.com/onurbaydas/haznedar/issues/22) · [remote backups](https://github.com/onurbaydas/haznedar/issues/23) · [iSCSI on LVM, CHAP](https://github.com/onurbaydas/haznedar/issues/24) | the `dev/lab` scripts |
 
