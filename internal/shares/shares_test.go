@@ -1,6 +1,7 @@
 package shares
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -60,4 +61,21 @@ func TestACLSpec(t *testing.T) {
 	if got := ACLSpec(s); got != "u:alice:rwX,d:u:alice:rwX,u:bob:rX,d:u:bob:rX,m::rwx,d:m::rwx" {
 		t.Fatal(got)
 	}
+}
+
+// Every name Validate accepts gives a folder directly inside the pool.
+func FuzzShareNameStaysInPool(f *testing.F) {
+	for _, s := range []string{"media", "a..b", "..", ".", "../etc", "a/b", "Media.2026", "x-y_z", "a/../b"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, name string) {
+		s := Share{Name: name, Users: map[string]string{"alice": "rw"}}
+		if s.Validate(map[string]bool{"alice": true}, nil) != nil {
+			return
+		}
+		p := filepath.Join("/srv/pool", s.Name)
+		if filepath.Dir(p) != "/srv/pool" || filepath.Base(p) != s.Name {
+			t.Fatalf("share %q maps to %q, outside the pool", name, p)
+		}
+	})
 }

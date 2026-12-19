@@ -127,6 +127,11 @@ func (s SSH) Command(r Remote, argv ...string) []string {
 	if r.Local() {
 		return argv
 	}
+	// Validate already refuses such hosts and users; a target that ssh would read as an
+	// option (-oProxyCommand=…) must never reach it, whatever the caller checked.
+	if strings.HasPrefix(r.Target(), "-") || strings.HasPrefix(r.Host, "-") {
+		return []string{"false"}
+	}
 	q := make([]string, len(argv))
 	for i, a := range argv {
 		q[i] = Quote(a)

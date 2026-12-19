@@ -125,7 +125,17 @@ func (t *Tx) WriteSharedFile(key, path string, data []byte, o FileOpts) error {
 	return t.need(key, func() error { return t.writeFile(path, data, o, key) })
 }
 
+// badPath refuses a path that is relative or has ".." in it. Callers build paths from names
+// they have validated; this is the second line of defence, so that a missing check elsewhere
+// can never make Haznedar write outside the folder it meant.
+func badPath(p string) error {
+	return fmt.Errorf("internal: refusing the path %q (not absolute, or it contains \"..\")", p)
+}
+
 func (t *Tx) writeFile(path string, data []byte, o FileOpts, key string) error {
+	if !filepath.IsAbs(path) || strings.Contains(path, "..") {
+		return badPath(path)
+	}
 	if o.Mode == 0 {
 		o.Mode = 0o644
 	}
@@ -177,6 +187,9 @@ func (t *Tx) writeFile(path string, data []byte, o FileOpts, key string) error {
 // SELinux tools regenerate file_contexts.local), shared under key, so it is put back exactly
 // when the last owner that needed the change is gone.
 func (t *Tx) Preserve(key, path string) error {
+	if !filepath.IsAbs(path) || strings.Contains(path, "..") {
+		return badPath(path)
+	}
 	return t.need(key, func() error {
 		d := fileData{Path: path, Preserved: true}
 		old, err := os.ReadFile(t.Path(path))
@@ -200,6 +213,9 @@ func (t *Tx) Preserve(key, path string) error {
 // Snapshot keeps the current content of path (or its absence) and puts it back only if this
 // transaction fails. Use it for state a tool rewrites that only the latest change may restore.
 func (t *Tx) Snapshot(path string) error {
+	if !filepath.IsAbs(path) || strings.Contains(path, "..") {
+		return badPath(path)
+	}
 	d := fileData{Path: path, Preserved: true}
 	old, err := os.ReadFile(t.Path(path))
 	switch {
@@ -221,6 +237,9 @@ func (t *Tx) Snapshot(path string) error {
 // WillCreate records that path does not exist yet and that a command about to run may
 // create it. Undo removes it again. Nothing is recorded when the file already exists.
 func (t *Tx) WillCreate(path string) error {
+	if !filepath.IsAbs(path) || strings.Contains(path, "..") {
+		return badPath(path)
+	}
 	if _, err := os.Stat(t.Path(path)); err == nil {
 		return nil
 	}
@@ -238,6 +257,9 @@ type lineData struct {
 // line. The line is a shared resource: it stays while any owner needs it. If after is non-empty
 // the line is inserted right after the first line equal to after (e.g. "[global]").
 func (t *Tx) EnsureLine(path, line, after string) error {
+	if !filepath.IsAbs(path) || strings.Contains(path, "..") {
+		return badPath(path)
+	}
 	key := "line:" + path + ":" + line
 	return t.need(key, func() error {
 		real := t.Path(path)
@@ -296,6 +318,9 @@ type dirData struct {
 // while any owner has something below them. Undo removes a directory only when it is empty:
 // files users put there are never deleted.
 func (t *Tx) Mkdir(path string, mode fs.FileMode) error {
+	if !filepath.IsAbs(path) || strings.Contains(path, "..") {
+		return badPath(path)
+	}
 	path = filepath.Clean(path)
 	if err := t.mkdirParents(filepath.Dir(path)); err != nil {
 		return err

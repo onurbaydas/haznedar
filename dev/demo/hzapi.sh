@@ -5,9 +5,10 @@ set -euo pipefail
 : "${HZ_URL:?}" "${HZ_USER:?}" "${HZ_PASS:?}"
 HZ_JAR=${HZ_JAR:-${TMPDIR:-/tmp}/hz-demo.jar}
 if [ ! -s "$HZ_JAR.csrf" ]; then
-	curl -sk -c "$HZ_JAR" -H 'Content-Type: application/json' \
-		-d "$(printf '{"user":"%s","password":"%s"}' "$HZ_USER" "$HZ_PASS")" "$HZ_URL/api/v1/auth/login" |
-		python3 -c 'import json,sys; print(json.load(sys.stdin)["csrf"])' >"$HZ_JAR.csrf"
+	# The answer is JSON, read as data (never run): the CSRF token is taken out of it.
+	login=$(curl -sk -c "$HZ_JAR" -H 'Content-Type: application/json' \
+		-d "$(printf '{"user":"%s","password":"%s"}' "$HZ_USER" "$HZ_PASS")" "$HZ_URL/api/v1/auth/login")
+	python3 -c 'import json,sys; print(json.loads(sys.argv[1])["csrf"])' "$login" >"$HZ_JAR.csrf"
 fi
 M=$1 P=$2
 if [ $# -ge 3 ]; then

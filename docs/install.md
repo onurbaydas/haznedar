@@ -149,7 +149,9 @@ The web interface uses HTTPS from the start, with a certificate the server makes
 the first start (`/var/lib/haznedar/tls.crt` and `tls.key`). Browsers warn about it once because
 no public authority signed it. To use your own certificate, replace both files (PEM) and run
 `sudo systemctl restart haznedar`. Behind a reverse proxy that terminates TLS, run the service with
-`serve -tls off -listen 127.0.0.1:8421` through a systemd drop-in (`systemctl edit haznedar`).
+`serve -tls off -listen 127.0.0.1:8421` through a systemd drop-in (`systemctl edit haznedar`). The
+session cookie is always marked `Secure`, so the browser must reach Haznedar over HTTPS: directly,
+or through the proxy. Plain `http://` sign-ins do not stay signed in.
 
 ## Upgrading
 

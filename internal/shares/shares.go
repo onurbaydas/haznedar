@@ -76,7 +76,7 @@ var shareNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
 
 // Validate checks a share description and fills defaults.
 func (s *Share) Validate(knownUsers, knownGroups map[string]bool) error {
-	if !shareNameRE.MatchString(s.Name) || strings.EqualFold(s.Name, "global") || strings.EqualFold(s.Name, "homes") || strings.EqualFold(s.Name, "printers") {
+	if !shareNameRE.MatchString(s.Name) || strings.Contains(s.Name, "..") || strings.EqualFold(s.Name, "global") || strings.EqualFold(s.Name, "homes") || strings.EqualFold(s.Name, "printers") {
 		return fmt.Errorf("share name %q: letters, digits, '.', '_' and '-', up to 63 characters; not global, homes or printers", s.Name)
 	}
 	// Neither SMB nor NFS is fine: the folder can be used by WebDAV, FTP, SFTP, S3 or tasks.

@@ -1,14 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -56,7 +59,7 @@ func install(ctx context.Context, stateDir string) error {
 	fmt.Println("  … starting the service")
 	startErr := a.Host.Services.Start(ctx, app.ServiceName)
 	if startErr == nil {
-		startErr = waitHealthy(ctx, 90*time.Second)
+		startErr = waitHealthy(ctx, stateDir, 90*time.Second)
 	}
 	if startErr != nil {
 		fmt.Fprintln(os.Stderr, "The service did not start:", startErr)
@@ -121,10 +124,21 @@ func serviceCtl(ctx context.Context, action string) {
 	}
 }
 
-func waitHealthy(ctx context.Context, d time.Duration) error {
+// waitHealthy waits until the web interface answers on this machine. The connection is
+// pinned: it is accepted only if the service shows exactly the certificate in the state
+// directory (its own, or the one the administrator put there), which the daemon writes at its
+// first start.
+func waitHealthy(ctx context.Context, stateDir string, d time.Duration) error {
+	crt := filepath.Join(stateDir, "tls.crt")
 	c := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{
-		// The local daemon's own self-signed certificate; only the address is being checked.
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+		TLSClientConfig: &tls.Config{
+			// The certificate is self-signed or issued for another name than 127.0.0.1, so the
+			// usual checks cannot apply; VerifyConnection compares it with the file instead.
+			InsecureSkipVerify: true, //nolint:gosec // pinned below
+			VerifyConnection: func(cs tls.ConnectionState) error {
+				return pinned(crt, cs)
+			},
+		},
 	}}
 	deadline := time.Now().Add(d)
 	var last error
@@ -145,6 +159,19 @@ func waitHealthy(ctx context.Context, d time.Duration) error {
 		}
 	}
 	return fmt.Errorf("the web interface did not answer within %s: %v", d, last)
+}
+
+// pinned reports whether the server's certificate is the first one in the PEM file crt.
+func pinned(crt string, cs tls.ConnectionState) error {
+	b, err := os.ReadFile(crt)
+	if err != nil {
+		return err
+	}
+	blk, _ := pem.Decode(b)
+	if blk == nil || len(cs.PeerCertificates) == 0 || !bytes.Equal(blk.Bytes, cs.PeerCertificates[0].Raw) {
+		return errors.New("the service answered with a certificate other than " + crt)
+	}
+	return nil
 }
 
 func addresses() []string {

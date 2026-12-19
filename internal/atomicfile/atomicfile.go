@@ -3,15 +3,22 @@
 package atomicfile
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Write replaces path with data. A temporary file in the same directory is written,
 // fsynced and renamed over path; then the directory is fsynced so the rename itself is
 // durable. Missing parent directories are created with mode 0755.
+// A path containing ".." is refused: every caller builds its path from validated names, and
+// this keeps a missed check from writing outside the intended folder.
 func Write(path string, data []byte, perm fs.FileMode) (err error) {
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("atomicfile: refusing the path %q (it contains \"..\")", path)
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

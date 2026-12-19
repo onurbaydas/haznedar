@@ -63,6 +63,7 @@ real (virtual) machine; the test that proves it is named next to it.
 | 2026-12-09 | Ubuntu 24.04, AlmaLinux 9, openSUSE Tumbleweed: the live repository at onurbaydas.github.io/haznedar (built by repo.yml) | the commands in docs/install.md#package-repository as written: key, repository, install 0.3.0, web interface answers, removal of package, repository and key | identical on all three |
 | 2026-12-13 | macOS, headless Chrome, demo build | Select Brazilian Portuguese, reload, check dashboard labels, interpolated values and English fallback | passes. Both web builds and svelte-check pass. |
 | 2026-12-13 | Ubuntu 24.04 arm64 VM | `make check`, web and demo builds, and PAM-tagged Go build | passes. Svelte reports no errors or warnings. |
+| 2026-12-19 | Ubuntu 24.04, after the code-scanning fixes | install with the health check pinned to the state directory's certificate; sign-in sets `hz_session` with HttpOnly, Secure, SameSite=Strict; uninstall | works; identical |
 
 e2e-install checks: install answers on :8421; web interface and CSP header served; API refuses
 without sign-in, with a wrong password and for non-admins; PAM sign-in of a real account in
@@ -296,6 +297,27 @@ and stops the branch from growing on every run. The key is RSA 4096, not Ed25519
 RHEL 8 cannot check EdDSA signatures. It has no expiry date, and its revocation certificate is
 kept by the maintainer. The private key exists only as the Actions secret `REPO_SIGNING_KEY` and in
 the maintainer's backup. Fingerprint: 5F64B29664D7AF427F4234D59C205C8248753306.
+
+### D18 — Code scanning: fix what is real, and add a second line of defence where the finding is not
+What happened to each CodeQL and Scorecard finding (2026-12-19):
+- **Path injection.** Every name from the API (share, iSCSI volume, pool) is checked against a
+  pattern before it becomes part of a path, so no finding was exploitable. CodeQL cannot see checks
+  made in another function. So the engine and atomicfile now refuse relative paths and paths
+  containing "..", whatever the caller checked; share names may no longer contain "..". Tests:
+  `TestTraversalIsRefused` and the fuzz test `FuzzShareNameStaysInPool`.
+- **Command injection.** sysrun runs an argument list with no shell. ssh arguments are quoted for
+  the remote shell; `TestQuoteSurvivesTheShell` and `FuzzQuote` pass them through a real `sh`. A
+  target that ssh would read as an option is refused in `Command` as well as in `Validate`.
+- **Session cookie.** It was Secure only when the daemon itself terminated TLS. It is now always
+  Secure, which is also right behind a TLS reverse proxy.
+- **Install health check.** It no longer skips certificate checks. It accepts exactly the
+  certificate in the state directory (pinned).
+- **Workflows.** Actions are pinned by commit, kept current by Dependabot. Top-level token
+  permissions are read-only; contents: write is given only to the jobs that publish (release,
+  gh-pages).
+- **Not changed, with reasons in the dismissal:** the SHA-256 of file contents (change detection,
+  not password storage); the screenshot script that talks to a local self-signed daemon
+  (dev/shots, not shipped); job-level contents: write where publishing needs it.
 
 ### D12 — Haznedar installs itself through its own ledger
 `haznedar install` copies the program to /usr/local/bin (no package manager writes there), writes

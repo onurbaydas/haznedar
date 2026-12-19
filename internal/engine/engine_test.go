@@ -605,3 +605,28 @@ func TestUndoFileUndoesOnlyThatFile(t *testing.T) {
 		t.Fatalf("not clean:\n%s\n---\n%s", before, after)
 	}
 }
+
+// A path with ".." or a relative path is refused before anything is written or recorded.
+func TestTraversalIsRefused(t *testing.T) {
+	w := newWorld(t)
+	before := w.snapshot()
+	ctx := context.Background()
+	for _, p := range []string{"/srv/pool/../../etc/passwd", "etc/x", "/srv/a/..", "../x"} {
+		for name, do := range map[string]func(*Tx) error{
+			"write":    func(tx *Tx) error { return tx.WriteFile(p, []byte("x"), FileOpts{}) },
+			"mkdir":    func(tx *Tx) error { return tx.Mkdir(p, 0o755) },
+			"line":     func(tx *Tx) error { return tx.EnsureLine(p, "x", "") },
+			"snapshot": func(tx *Tx) error { return tx.Snapshot(p) },
+			"create":   func(tx *Tx) error { return tx.WillCreate(p) },
+			"preserve": func(tx *Tx) error { return tx.Preserve("k", p) },
+		} {
+			res := w.e.Apply(ctx, Plan{Title: name, Owner: "o", Steps: []Step{{Title: name, Do: func(ctx context.Context, tx *Tx) error { return do(tx) }}}}, nil)
+			if res.OK || !strings.Contains(res.Error, "refusing the path") {
+				t.Fatalf("%s %q: %+v", name, p, res)
+			}
+		}
+	}
+	if after := w.snapshot(); after != before {
+		t.Fatalf("something was written:\n%s\n---\n%s", before, after)
+	}
+}
