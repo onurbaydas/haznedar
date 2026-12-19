@@ -86,6 +86,14 @@ func OpenRCMountScript(title, what, where, fstype, options string, prepare []str
 	for _, c := range prepare {
 		prep += "\t" + c + " >/dev/null 2>&1\n"
 	}
+	start := prep + fmt.Sprintf("\tdev=%s\n\t[ -n \"$dev\" ] && mount -t %s -o %s \"$dev\" %s\n", dev, shQuote(fstype), shQuote(options), shQuote(where))
+	stop := "\tumount " + shQuote(where) + "\n"
+	verb := "Mounting "
+	if where == "" {
+		// Nothing to mount (a volume group for iSCSI volumes): the last preparing command
+		// (vgchange) decides. Stopping leaves it active, as udev-activated ones are.
+		start, stop, verb = prep, "\ttrue\n", "Activating "
+	}
 	return fmt.Sprintf(`#!/sbin/openrc-run
 # Written by Haznedar; removed when the pool is removed or Haznedar is uninstalled.
 description=%s
@@ -93,23 +101,19 @@ description=%s
 depend() {
 	need localmount
 	after modules
-	before samba nfs haznedar
+	before samba nfs haznedar haznedar-webdav haznedar-s3 vsftpd minidlna targetcli
 }
 
 start() {
 	ebegin %s
-%s	dev=%s
-	[ -n "$dev" ] && mount -t %s -o %s "$dev" %s
-	eend $?
+%s	eend $?
 }
 
 stop() {
 	ebegin %s
-	umount %s
-	eend $?
+%s	eend $?
 }
-`, shQuote(title), shQuote("Mounting "+title), prep, dev, shQuote(fstype), shQuote(options), shQuote(where),
-		shQuote("Unmounting "+title), shQuote(where))
+`, shQuote(title), shQuote(verb+title), start, shQuote("Stopping "+title), stop)
 }
 
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

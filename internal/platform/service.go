@@ -34,7 +34,7 @@ var svcTable = map[Svc]map[Family]string{
 	SvcNetbios:   {Debian: "nmbd", RHEL: "nmb", Fedora: "nmb", SUSE: "nmb", Arch: "nmb"},
 	SvcNFS:       {Debian: "nfs-server", RHEL: "nfs-server", Fedora: "nfs-server", SUSE: "nfs-server", Arch: "nfs-server", Alpine: "nfs"},
 	SvcSmartd:    {Debian: "smartmontools", RHEL: "smartd", Fedora: "smartd", SUSE: "smartd", Arch: "smartd", Alpine: "smartd"},
-	SvcTarget:    {Debian: "rtslib-fb-targetctl", RHEL: "target", Fedora: "target", SUSE: "targetcli"},
+	SvcTarget:    {Debian: "rtslib-fb-targetctl", RHEL: "target", Fedora: "target", SUSE: "targetcli", Alpine: "targetcli"},
 	SvcVsftpd:    {Debian: "vsftpd", RHEL: "vsftpd", Fedora: "vsftpd", SUSE: "vsftpd", Arch: "vsftpd", Alpine: "vsftpd"},
 	SvcAvahi:     {Debian: "avahi-daemon", RHEL: "avahi-daemon", Fedora: "avahi-daemon", SUSE: "avahi-daemon", Arch: "avahi-daemon", Alpine: "avahi-daemon"},
 	SvcWsdd:      {Debian: "wsdd", Fedora: "wsdd", SUSE: "wsdd", Arch: "wsdd", Alpine: "wsdd"},
@@ -184,9 +184,14 @@ func (s *systemdMgr) Active(ctx context.Context) (map[string]bool, error) {
 
 type openrc struct{ r sysrun.Runner }
 
+// rcName is the OpenRC script for a service Haznedar names as a systemd unit when the unit is
+// its own (haznedar-webdav.service is /etc/init.d/haznedar-webdav).
+func rcName(name string) string { return strings.TrimSuffix(name, ".service") }
+
 func (*openrc) Name() string { return "openrc" }
 
 func (o *openrc) State(ctx context.Context, name string) (ServiceState, error) {
+	name = rcName(name)
 	var st ServiceState
 	if !o.r.LookPath("/etc/init.d/" + name) {
 		return st, nil
@@ -204,6 +209,7 @@ func (o *openrc) State(ctx context.Context, name string) (ServiceState, error) {
 }
 
 func (o *openrc) Enable(ctx context.Context, name string, start bool) error {
+	name = rcName(name)
 	if _, err := sysrun.Run(ctx, o.r, "rc-update", "add", name, "default"); err != nil {
 		return err
 	}
@@ -214,6 +220,7 @@ func (o *openrc) Enable(ctx context.Context, name string, start bool) error {
 }
 
 func (o *openrc) Disable(ctx context.Context, name string, stop bool) error {
+	name = rcName(name)
 	if stop {
 		_ = o.Stop(ctx, name)
 	}
@@ -222,11 +229,13 @@ func (o *openrc) Disable(ctx context.Context, name string, stop bool) error {
 }
 
 func (o *openrc) Restart(ctx context.Context, name string) error {
+	name = rcName(name)
 	_, err := sysrun.Run(ctx, o.r, "rc-service", name, "restart")
 	return err
 }
 
 func (o *openrc) Reload(ctx context.Context, name string) error {
+	name = rcName(name)
 	if _, err := sysrun.Run(ctx, o.r, "rc-service", name, "reload"); err != nil {
 		return o.Restart(ctx, name)
 	}
@@ -234,11 +243,13 @@ func (o *openrc) Reload(ctx context.Context, name string) error {
 }
 
 func (o *openrc) Stop(ctx context.Context, name string) error {
+	name = rcName(name)
 	_, err := sysrun.Run(ctx, o.r, "rc-service", name, "stop")
 	return err
 }
 
 func (o *openrc) Start(ctx context.Context, name string) error {
+	name = rcName(name)
 	_, err := sysrun.Run(ctx, o.r, "rc-service", name, "start")
 	return err
 }

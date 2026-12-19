@@ -802,7 +802,12 @@ func luksAddDisk(ctx context.Context, tx *engine.Tx, p *Pool, dev, pass string) 
 		return "", err
 	}
 	p.Mappers = append(p.Mappers, mapper)
-	if p.AutoUnlock && p.Mountpoint != "" && p.Type == TypeBtrfs {
+	if p.AutoUnlock && tx.Host().Init == "openrc" {
+		// The OpenRC script opens every disk at boot; rewrite it with the new one.
+		if err := writeOpenRCMount(ctx, tx, p); err != nil {
+			return "", err
+		}
+	} else if p.AutoUnlock && p.Mountpoint != "" && p.Type == TypeBtrfs {
 		// The mount unit waits for every opened disk; rewrite it with the new one.
 		if err := mountPool(ctx, tx, p); err != nil {
 			return "", err

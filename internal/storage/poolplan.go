@@ -32,10 +32,6 @@ func CreatePoolPlan(h *platform.Host, req PoolRequest, out *Pool) engine.Plan {
 	}
 
 	add("Install the storage tools", "packages for "+req.Type, func(ctx context.Context, tx *engine.Tx) error {
-		if req.Encrypt && h.Init == "openrc" {
-			// Pools unlocked at boot use systemd-cryptsetup; OpenRC's dmcrypt is not wired up.
-			return fmt.Errorf("encrypted pools are not available with OpenRC yet")
-		}
 		if req.Type == TypeZFS {
 			// The ZFS packages and zpool create write these on first use.
 			for _, f := range []string{"/etc/hostid", "/etc/zfs/zpool.cache"} {
@@ -64,7 +60,11 @@ func CreatePoolPlan(h *platform.Host, req PoolRequest, out *Pool) engine.Plan {
 			// (Alpine) does not, and pools are then not imported after a restart. They go with
 			// the ZFS packages when no pool needs them any more.
 			zt := tx.As("shared:pkg:" + string(platform.PkgZFS))
-			for _, svc := range []string{"zfs-import", "zfs-mount"} {
+			svcs := []string{"zfs-import", "zfs-mount"}
+			if req.Encrypt {
+				svcs = append(svcs, "zfs-load-key")
+			}
+			for _, svc := range svcs {
 				if st, err := h.Services.State(ctx, svc); err == nil && st.Exists && !st.Enabled {
 					if err := zt.EnableService(ctx, svc, true); err != nil {
 						return err
@@ -158,6 +158,15 @@ func CreatePoolPlan(h *platform.Host, req PoolRequest, out *Pool) engine.Plan {
 		add("Create the volume group and thin pool", "pvcreate, vgcreate, lvcreate --type thin-pool", func(ctx context.Context, tx *engine.Tx) error {
 			return lvmCreate(ctx, tx, req, disks, out)
 		})
+		if h.Init == "openrc" {
+			// udev activates volume groups at boot on systemd systems; mdev does not.
+			add("Activate it at boot", "an OpenRC script ("+OpenRCMountName(req.Name)+")", func(ctx context.Context, tx *engine.Tx) error {
+				if err := writeOpenRCMount(ctx, tx, out); err != nil {
+					return err
+				}
+				return tx.EnableService(ctx, OpenRCMountName(out.Name), true)
+			})
+		}
 	}
 	if h.SELinux {
 		add("Label the pool for SELinux", "restorecon -R "+req.Mountpoint, func(ctx context.Context, tx *engine.Tx) error {
@@ -308,7 +317,7 @@ func addEncryptAndFS(add func(string, string, func(context.Context, *engine.Tx) 
 }
 
 func addMount(add func(string, string, func(context.Context, *engine.Tx) error), req PoolRequest, out *Pool) {
-	add("Mount it at "+req.Mountpoint, "a systemd mount unit, enabled at boot (nofail)", func(ctx context.Context, tx *engine.Tx) error {
+	add("Mount it at "+req.Mountpoint, "a systemd mount unit (an OpenRC script on Alpine), enabled at boot", func(ctx context.Context, tx *engine.Tx) error {
 		return mountPool(ctx, tx, out)
 	})
 }
@@ -394,7 +403,38 @@ func zfsCreate(ctx context.Context, tx *engine.Tx, req PoolRequest, out *Pool) e
 		return err
 	}
 	out.Device = req.Name
+	if req.Encrypt && tx.Host().Init == "systemd" {
+		// Nothing loads a key file at boot by default: Ubuntu masks zfs-load-key.service, and
+		// the mount generator does so only with a zfs-list.cache. Haznedar loads this pool's
+		// key itself (OpenRC: Alpine's zfs-load-key, enabled with the ZFS packages).
+		unit := ZFSKeyUnit(req.Name)
+		if err := tx.WriteFile("/etc/systemd/system/"+unit, []byte(zfsKeyUnit(req.Name)), engine.FileOpts{Unit: true}); err != nil {
+			return err
+		}
+		return tx.EnableService(ctx, unit, false)
+	}
 	return nil
+}
+
+// ZFSKeyUnit loads the key of an encrypted ZFS pool that unlocks at boot.
+func ZFSKeyUnit(pool string) string { return "haznedar-zfs-key-" + pool + ".service" }
+
+func zfsKeyUnit(pool string) string {
+	return fmt.Sprintf(`# Written by Haznedar; removed with the pool.
+[Unit]
+Description=Load the key of Haznedar pool %[1]s
+DefaultDependencies=no
+After=zfs-import.target
+Before=zfs-mount.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'zfs get -H -o value keystatus %[1]s | grep -qx available || zfs load-key %[1]s'
+
+[Install]
+WantedBy=zfs-mount.service
+`, pool)
 }
 
 func writeKey(tx *engine.Tx, name string, key []byte) error {
@@ -646,44 +686,96 @@ func mountPool(ctx context.Context, tx *engine.Tx, out *Pool) error {
 // mountPoolOpenRC mounts a pool where OpenRC runs the system (Alpine), with an init script
 // of its own that also brings the pool's device up at boot (see OpenRCMountScript).
 func mountPoolOpenRC(ctx context.Context, tx *engine.Tx, out *Pool) error {
-	what := out.Device
+	if err := tx.Mkdir(out.Mountpoint, 0o755); err != nil {
+		return err
+	}
+	svc := OpenRCMountName(out.Name)
+	if err := writeOpenRCMount(ctx, tx, out); err != nil {
+		return err
+	}
+	return tx.EnableService(ctx, svc, true)
+}
+
+// writeOpenRCMount writes (or rewrites, after a change to the pool) the pool's OpenRC mount
+// script from what the pool is now: its devices, its LUKS layers and its quota options.
+func writeOpenRCMount(ctx context.Context, tx *engine.Tx, p *Pool) error {
+	what := p.Device
 	if !strings.HasPrefix(what, "UUID=") && !strings.HasPrefix(what, "/dev/mapper/") {
 		if uuid, err := tx.Run(ctx, "blkid", "-s", "UUID", "-o", "value", what); err == nil && strings.TrimSpace(uuid) != "" {
 			what = "UUID=" + strings.TrimSpace(uuid)
 		}
 	}
+	luks, err := luksOpenCommands(tx, p)
+	if err != nil {
+		return err
+	}
 	var prepare []string
 	switch {
-	case out.Type == TypeMD:
-		exp, err := tx.Run(ctx, "mdadm", "--detail", "--export", out.Device)
+	case p.Type == TypeMD:
+		exp, err := tx.Run(ctx, "mdadm", "--detail", "--export", p.Array)
 		if err != nil {
 			return err
 		}
 		u := exportValue(exp, "MD_UUID")
 		if u == "" {
-			return fmt.Errorf("mdadm reports no UUID for %s", out.Device)
+			return fmt.Errorf("mdadm reports no UUID for %s", p.Array)
 		}
 		// Already assembled (the array was just made): mdadm says so and changes nothing.
+		// LUKS sits on the array, so it is opened after it.
 		prepare = append(prepare, "mdadm --assemble --scan --uuid="+u)
-	case out.Type == TypeLVM:
-		prepare = append(prepare, "vgchange -ay "+shQuote(out.Name))
-	case out.FS == "btrfs":
-		// The scan needs /dev/btrfs-control, which comes with the module.
-		prepare = append(prepare, "modprobe btrfs", "btrfs device scan")
+		prepare = append(prepare, luks...)
+	case p.Type == TypeLVM:
+		prepare = append(luks, "vgchange -ay "+shQuote(p.Name))
+	case p.FS == "btrfs":
+		// The scan needs /dev/btrfs-control, which comes with the module. LUKS is under each
+		// disk, so it is opened first.
+		prepare = append(luks, "modprobe btrfs", "btrfs device scan")
+	default:
+		prepare = luks
 	}
 	opts := "defaults,noatime"
-	if out.FS == "btrfs" {
+	if p.FS == "btrfs" {
 		opts = "defaults,noatime,compress=zstd:1"
 	}
-	if err := tx.Mkdir(out.Mountpoint, 0o755); err != nil {
-		return err
+	if p.Quotas {
+		opts = "usrquota,grpquota," + opts
 	}
-	svc := OpenRCMountName(out.Name)
-	script := OpenRCMountScript("Haznedar pool "+out.Name, what, out.Mountpoint, out.FS, opts, prepare)
-	if err := tx.WriteFile("/etc/init.d/"+svc, []byte(script), engine.FileOpts{Mode: 0o755}); err != nil {
-		return err
+	script := OpenRCMountScript("Haznedar pool "+p.Name, what, p.Mountpoint, p.FS, opts, prepare)
+	return tx.WriteFile("/etc/init.d/"+OpenRCMountName(p.Name), []byte(script), engine.FileOpts{Mode: 0o755})
+}
+
+// luksOpenCommands opens the pool's LUKS layers at boot when the pool unlocks at boot: the key
+// file and each layer's UUID are those of its /etc/crypttab line (OpenRC reads no crypttab).
+// A pool unlocked by hand gets none: its mount then waits until the admin has opened it.
+func luksOpenCommands(tx *engine.Tx, p *Pool) ([]string, error) {
+	if len(p.Mappers) == 0 || !p.AutoUnlock {
+		return nil, nil
 	}
-	return tx.EnableService(ctx, svc, true)
+	b, err := os.ReadFile(tx.Path("/etc/crypttab"))
+	if err != nil {
+		return nil, err
+	}
+	var cmds []string
+	for _, m := range p.Mappers {
+		found := false
+		for _, l := range strings.Split(string(b), "\n") {
+			f := strings.Fields(l)
+			if len(f) < 3 || f[0] != m || f[2] == "none" {
+				continue
+			}
+			uuid, ok := strings.CutPrefix(f[1], "UUID=")
+			if !ok {
+				continue
+			}
+			cmds = append(cmds, fmt.Sprintf(`[ -e /dev/mapper/%s ] || cryptsetup open --key-file %s "$(blkid -U %s)" %s`, m, shQuote(f[2]), shQuote(uuid), m))
+			found = true
+			break
+		}
+		if !found {
+			return nil, fmt.Errorf("/etc/crypttab has no key file line for %s", m)
+		}
+	}
+	return cmds, nil
 }
 
 // escapeInstance escapes a string for use as a systemd unit instance name.

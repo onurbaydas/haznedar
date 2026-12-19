@@ -83,7 +83,11 @@ func (a *App) EnableQuotas(ctx context.Context, pool, user string, wait bool) (*
 		return nil, userErr("quotas can be turned on for ext4 and XFS pools; ZFS has them per share")
 	}
 	if p.Adopted && p.Mountpoint != "" {
-		if _, err := os.Stat("/etc/systemd/system/" + storage.UnitName(p.Mountpoint, "mount")); err != nil {
+		own := "/etc/systemd/system/" + storage.UnitName(p.Mountpoint, "mount")
+		if a.Host.Init == "openrc" {
+			own = "/etc/init.d/" + storage.OpenRCMountName(p.Name)
+		}
+		if _, err := os.Stat(own); err != nil {
 			return nil, userErr("pool %s is mounted by the system, not by Haznedar: add usrquota,grpquota to its entry in /etc/fstab", pool)
 		}
 	}

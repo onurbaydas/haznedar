@@ -73,9 +73,6 @@ func init() {
 			if _, ok := versitySums[env.Host.Arch]; !ok {
 				return fmt.Errorf("the Versity Gateway has no build for %s", env.Host.Arch)
 			}
-			if env.Host.Init != "systemd" {
-				return fmt.Errorf("the S3 service runs as a systemd service; this system uses %s", env.Host.Init)
-			}
 			if _, ok := shareByName(env, x.Share); !ok {
 				return fmt.Errorf("choose the share whose folders become buckets")
 			}
@@ -181,7 +178,6 @@ func s3Plan(env Env, s any) engine.Plan {
 	x := s.(*S3)
 	sh, _ := shareByName(env, x.Share)
 	p := newPlan("Set up S3 object storage", Owner("s3"))
-	p.add("Check the service manager", "the gateway runs as a systemd service", requireSystemd("S3"))
 	var bin []byte
 	p.add("Download the Versity Gateway "+versityVersion, "from its GitHub release, checked against the pinned SHA-256", func(ctx context.Context, tx *engine.Tx) error {
 		if b, err := os.ReadFile(tx.Path(VersityBin)); err == nil {
@@ -233,6 +229,9 @@ func s3Plan(env Env, s any) engine.Plan {
 		if err := tx.WriteFile(S3Env, []byte(envf), engine.FileOpts{Mode: 0o600, Reload: []string{S3Unit}}); err != nil {
 			return err
 		}
+		if tx.Host().Init == "openrc" {
+			return tx.WriteFile(openrcPath(S3Unit), []byte(s3OpenRC(x, sh.Path, env.StateDir)), engine.FileOpts{Mode: 0o755})
+		}
 		return tx.WriteFile("/etc/systemd/system/"+S3Unit, []byte(s3Unit(x, sh.Path, env.StateDir)), engine.FileOpts{Unit: true})
 	})
 	if env.Host.SELinux {
@@ -259,6 +258,9 @@ func s3Plan(env Env, s any) engine.Plan {
 				}
 			}
 			sleep(ctx, 1)
+		}
+		if tx.Host().Init == "openrc" {
+			return fmt.Errorf("the S3 service does not stay running; its messages are in the system log (tag haznedar-s3)")
 		}
 		out, _ := tx.Run(ctx, "journalctl", "-u", S3Unit, "-n", "20", "--no-pager")
 		return fmt.Errorf("the S3 service does not stay running: %s", out)

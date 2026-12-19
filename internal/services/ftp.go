@@ -79,7 +79,7 @@ func init() {
 }
 
 func vsftpdConf(f platform.Family) string {
-	if f == platform.RHEL || f == platform.Fedora {
+	if f == platform.RHEL || f == platform.Fedora || f == platform.Alpine {
 		return "/etc/vsftpd/vsftpd.conf"
 	}
 	return "/etc/vsftpd.conf"
@@ -146,8 +146,12 @@ func pamStack(path func(string) string) string {
 		return head + "auth     include common-auth\naccount  include common-account\nsession  include common-session\n"
 	case exists("password-auth"):
 		return head + "auth     include password-auth\naccount  include password-auth\nsession  include password-auth\n"
+	case exists("system-auth"):
+		return head + "auth     include system-auth\naccount  include system-auth\nsession  include system-auth\n"
 	}
-	return head + "auth     include system-auth\naccount  include system-auth\nsession  include system-auth\n"
+	// No shared stack to include (Alpine, where PAM comes only as a dependency of vsftpd):
+	// the passwords in /etc/shadow, as the system's own login checks them.
+	return head + "auth     required pam_unix.so\naccount  required pam_unix.so\nsession  required pam_unix.so\n"
 }
 
 func ftpPlan(env Env, s any) engine.Plan {

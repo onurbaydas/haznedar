@@ -181,17 +181,19 @@ func EnableQuotaPlan(h *platform.Host, p Pool, out *Pool) engine.Plan {
 		})
 	}
 	add("Install the quota tools", "quota (setquota, repquota)", func(ctx context.Context, tx *engine.Tx) error {
-		if tx.Host().Init == "openrc" {
-			// The quota options live in the pool's systemd mount unit.
-			return fmt.Errorf("quotas on ext4 and XFS pools are not available with OpenRC yet")
-		}
 		return tx.NeedPackages(ctx, platform.PkgQuota)
 	})
-	add("Unmount the pool for a moment", "systemctl stop "+unit+" (shares on it pause)", func(ctx context.Context, tx *engine.Tx) error {
+	openrc := h.Init == "openrc"
+	again := []string{"systemctl", "start", unit}
+	if openrc {
+		unit = MountService(h, p)
+		again = []string{"rc-service", unit, "start"}
+	}
+	add("Unmount the pool for a moment", "stop "+unit+" (shares on it pause)", func(ctx context.Context, tx *engine.Tx) error {
 		if err := tx.Host().Services.Stop(ctx, unit); err != nil {
 			return fmt.Errorf("the pool is in use and cannot be unmounted now (%v); close open files and try again", err)
 		}
-		if err := tx.OnFailure("mount pool "+p.Name+" again", []string{"systemctl", "start", unit}); err != nil {
+		if err := tx.OnFailure("mount pool "+p.Name+" again", again); err != nil {
 			return err
 		}
 		if _, err := tx.Run(ctx, "findmnt", "-n", p.Mountpoint); err == nil {
@@ -212,6 +214,21 @@ func EnableQuotaPlan(h *platform.Host, p Pool, out *Pool) engine.Plan {
 		})
 	}
 	add("Mount it with quotas", "usrquota,grpquota in the mount unit", func(ctx context.Context, tx *engine.Tx) error {
+		if openrc {
+			q := p
+			q.Quotas = true
+			if err := writeOpenRCMount(ctx, tx, &q); err != nil {
+				return err
+			}
+			if err := tx.Host().Services.Start(ctx, unit); err != nil {
+				return err
+			}
+			if !FSQuotaOn(ctx, tx.Host().Runner, p.Mountpoint) {
+				return fmt.Errorf("the file system mounted without quotas")
+			}
+			out.Quotas = true
+			return nil
+		}
 		path := "/etc/systemd/system/" + unit
 		b, err := os.ReadFile(tx.Path(path))
 		if err != nil {

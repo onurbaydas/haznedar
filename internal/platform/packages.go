@@ -52,6 +52,8 @@ const (
 	// PkgShadow: useradd, usermod, groupadd and gpasswd, where the base system has only
 	// busybox's adduser and addgroup (Alpine).
 	PkgShadow Pkg = "shadow"
+	// zvol_id, to name ZFS volumes under /dev/zvol where there is no udev (Alpine).
+	PkgZvolID Pkg = "zvol-id"
 )
 
 // PkgSpec says how a logical package is installed on a family.
@@ -116,10 +118,13 @@ var pkgTable = map[Pkg]map[Family]PkgSpec{
 	PkgShadow: {
 		Alpine: {Names: []string{"shadow"}},
 	},
+	PkgZvolID: {
+		Alpine: {Names: []string{"zfs-udev"}},
+	},
 	PkgTarget: {
 		Debian: {Names: []string{"targetcli-fb"}}, RHEL: {Names: []string{"targetcli"}}, Fedora: {Names: []string{"targetcli"}},
 		SUSE: {Names: []string{"python3-targetcli-fb"}},
-		Arch: {Note: "targetcli-fb is only in the AUR"}, Alpine: {Note: "no LIO tools packaged"},
+		Arch: {Note: "targetcli-fb is only in the AUR"}, Alpine: {Names: []string{"targetcli"}},
 	},
 	PkgISCSIClient: {
 		Debian: {Names: []string{"open-iscsi"}}, RHEL: {Names: []string{"iscsi-initiator-utils"}}, Fedora: {Names: []string{"iscsi-initiator-utils"}},
@@ -138,7 +143,10 @@ var pkgTable = map[Pkg]map[Family]PkgSpec{
 		Debian: {Names: []string{"nut-server", "nut-client"}}, RHEL: {Names: []string{"nut", "nut-client"}, Repo: "epel"},
 		Fedora: {Names: []string{"nut", "nut-client"}}, SUSE: {Names: []string{"nut"}}, Arch: {Names: []string{"nut"}}, Alpine: {Names: []string{"nut"}},
 	},
-	PkgQuota: same("quota"),
+	PkgQuota: {
+		Debian: {Names: []string{"quota"}}, RHEL: {Names: []string{"quota"}}, Fedora: {Names: []string{"quota"}},
+		SUSE: {Names: []string{"quota"}}, Arch: {Names: []string{"quota-tools"}}, Alpine: {Names: []string{"quota-tools"}},
+	},
 	PkgSemanage: {
 		RHEL: {Names: []string{"policycoreutils-python-utils"}}, Fedora: {Names: []string{"policycoreutils-python-utils"}},
 		SUSE:   {Names: []string{"policycoreutils-python-utils"}},

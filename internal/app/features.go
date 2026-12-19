@@ -40,14 +40,7 @@ func (a *App) Features() []Feature {
 		pkg("sftp", platform.PkgOpenSSH),
 		pkg("quota", platform.PkgQuota),
 		{ID: "webdav", Available: true},
-		a.systemdFeature("s3"),
+		{ID: "s3", Available: true},
 		pkg("replication", platform.PkgOpenSSH),
 	}
-}
-
-func (a *App) systemdFeature(id string) Feature {
-	if a.Host.Init != "systemd" {
-		return Feature{ID: id, Reason: "needs systemd; this system uses " + a.Host.Init}
-	}
-	return Feature{ID: id, Available: true}
 }

@@ -205,15 +205,20 @@ func destroyPool(ctx context.Context, r sysrun.Runner, p storage.Pool) error {
 			return err
 		}
 	case storage.TypeMD:
+		// With encryption LUKS sits on the array: it is closed first, or the array is busy.
+		for _, m := range p.Mappers {
+			if _, err := os.Stat("/dev/mapper/" + m); err != nil {
+				continue // not unlocked
+			}
+			if err := run("cryptsetup", "close", m); err != nil {
+				return err
+			}
+		}
 		if err := run("mdadm", "--stop", storage.MDDevice(p)); err != nil {
 			return err
 		}
 		for _, d := range p.Disks {
 			_ = run("mdadm", "--zero-superblock", d)
-		}
-		// With encryption the array sits on the opened disks: close them after stopping it.
-		for _, m := range p.Mappers {
-			_ = run("cryptsetup", "close", m)
 		}
 	case storage.TypeLVM:
 		if err := run("vgremove", "-f", p.Name); err != nil {
@@ -228,9 +233,20 @@ func destroyPool(ctx context.Context, r sysrun.Runner, p storage.Pool) error {
 		}
 	}
 	for _, d := range p.Disks {
+		// The partitions first (ZFS makes two per disk and keeps its labels inside them),
+		// then the disk; then the kernel forgets the old partitions. udev rereads the table
+		// by itself, mdev (Alpine) does not, and the old labels would then still show.
+		if out, err := sysrun.Run(ctx, r, "lsblk", "-nrpo", "NAME,TYPE", d); err == nil {
+			for _, l := range strings.Split(out, "\n") {
+				if f := strings.Fields(l); len(f) == 2 && f[1] == "part" {
+					_ = run("wipefs", "--all", "--force", f[0])
+				}
+			}
+		}
 		if err := run("wipefs", "--all", "--force", d); err != nil {
 			return err
 		}
+		_ = run("blockdev", "--rereadpt", d)
 	}
 	if p.Encrypted {
 		_ = os.Remove(storage.KeyDir + "/" + p.Name + ".key")

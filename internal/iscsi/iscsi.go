@@ -126,6 +126,20 @@ func CreatePlan(h *platform.Host, stateDir, host string, p storage.Pool, v *Volu
 				return err
 			}
 			v.Device, v.Backstore = "/dev/zvol/"+ds, "block"
+			if h.Init == "openrc" {
+				// No udev (Alpine's mdev): the /dev/zvol link is made by a script of the
+				// volume's own, now and at every boot before the target restores its exports.
+				if err := tx.NeedBaseTool(ctx, platform.PkgZvolID); err != nil {
+					return err
+				}
+				svc := ZvolLinkService(v.Name)
+				if err := tx.WriteFile("/etc/init.d/"+svc, []byte(zvolLinkScript(ds)), engine.FileOpts{Mode: 0o755}); err != nil {
+					return err
+				}
+				if err := tx.EnableService(ctx, svc, true); err != nil {
+					return err
+				}
+			}
 			_, _ = tx.Run(ctx, "udevadm", "settle")
 			return waitFor(ctx, v.Device)
 		})
@@ -238,6 +252,48 @@ func CreatePlan(h *platform.Host, stateDir, host string, p storage.Pool, v *Volu
 		return nil
 	})
 	return pl
+}
+
+// ZvolLinkService makes /dev/zvol/<pool>/iscsi-<name> on OpenRC.
+func ZvolLinkService(name string) string { return "haznedar-zvol-" + name }
+
+// zvolLinkScript links /dev/zvol/<ds> to the /dev/zdN that zvol_id names ds (the numbers can
+// change from boot to boot, the dataset name does not). ds is a checked pool and volume name.
+func zvolLinkScript(ds string) string {
+	link := "/dev/zvol/" + ds
+	return fmt.Sprintf(`#!/sbin/openrc-run
+# Written by Haznedar; removed with the iSCSI volume.
+description='/dev/zvol link of %[1]s'
+
+depend() {
+	need zfs-import
+	before targetcli
+}
+
+start() {
+	ebegin 'Linking %[2]s'
+	i=0
+	while [ $i -lt 20 ]; do
+		for z in /dev/zd*; do
+			case $z in *p[0-9]*) continue ;; esac
+			if [ -b "$z" ] && [ "$(/usr/lib/udev/zvol_id "$z" 2>/dev/null)" = '%[1]s' ]; then
+				mkdir -p '%[3]s' && ln -sfn "$z" '%[2]s'
+				eend $?
+				return
+			fi
+		done
+		i=$((i + 1))
+		sleep 0.5
+	done
+	eend 1 'no ZFS volume %[1]s'
+}
+
+stop() {
+	rm -f '%[2]s'
+	rmdir -p '%[3]s' 2>/dev/null
+	return 0
+}
+`, ds, link, filepath.Dir(link))
 }
 
 func waitFor(ctx context.Context, dev string) error {

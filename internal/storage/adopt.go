@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -433,7 +434,7 @@ func AdoptPlan(h *platform.Host, f Found, req AdoptRequest, out *Pool) engine.Pl
 		})
 	case TypeMD:
 		add("Mount the array's file system", "a mount unit under "+MountRoot+" (unless it is mounted already)", func(ctx context.Context, tx *engine.Tx) error {
-			out.Array = "/dev/disk/by-id/md-uuid-" + f.ID
+			out.Array = mdPathByUUID(ctx, tx, f.ID)
 			out.Device = out.Array
 			if out.Mountpoint == "" {
 				out.Mountpoint = MountRoot + "/" + name
@@ -536,4 +537,24 @@ func adoptedLayout(ctx context.Context, r sysrun.Runner, p Pool, st PoolStatus) 
 		return "single"
 	}
 	return "single"
+}
+
+// mdPathByUUID is the array's stable name: udev's /dev/disk/by-id/md-uuid-… link, or where
+// there is no udev (mdev on Alpine) the /dev/md/<name> that mdadm reports for that UUID.
+func mdPathByUUID(ctx context.Context, tx *engine.Tx, uuid string) string {
+	byID := "/dev/disk/by-id/md-uuid-" + uuid
+	if _, err := os.Stat(tx.Path(byID)); err == nil {
+		return byID
+	}
+	out, err := tx.Run(ctx, "mdadm", "--detail", "--scan")
+	if err != nil {
+		return byID
+	}
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.Fields(l)
+		if len(f) >= 2 && f[0] == "ARRAY" && slices.Contains(f[2:], "UUID="+uuid) {
+			return f[1]
+		}
+	}
+	return byID
 }

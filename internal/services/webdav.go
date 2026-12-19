@@ -40,9 +40,6 @@ func init() {
 					return fmt.Errorf("there is no share %s", n)
 				}
 			}
-			if env.Host.Init != "systemd" {
-				return fmt.Errorf("WebDAV runs as a systemd service; this system uses %s", env.Host.Init)
-			}
 			return nil
 		},
 		Plan: webdavPlan,
@@ -83,11 +80,13 @@ WantedBy=multi-user.target
 func webdavPlan(env Env, s any) engine.Plan {
 	w := s.(*WebDAV)
 	p := newPlan("Set up WebDAV", Owner("webdav"))
-	p.add("Check the service manager", "WebDAV runs as a systemd service", requireSystemd("WebDAV"))
 	p.add("Write the WebDAV configuration", "shares and port in Haznedar's state; the service unit "+WebDAVUnit, func(ctx context.Context, tx *engine.Tx) error {
 		b, _ := json.MarshalIndent(WebDAVConfig(env, w), "", "  ")
 		if err := os.WriteFile(tx.Path(webdav.ConfigFile(env.StateDir)), b, 0o600); err != nil {
 			return err
+		}
+		if tx.Host().Init == "openrc" {
+			return tx.WriteFile(openrcPath(WebDAVUnit), []byte(webdavOpenRC(env.Binary)), engine.FileOpts{Mode: 0o755})
 		}
 		return tx.WriteFile("/etc/systemd/system/"+WebDAVUnit, []byte(webdavUnit(env.Binary)), engine.FileOpts{Unit: true})
 	})
@@ -101,15 +100,4 @@ func webdavPlan(env Env, s any) engine.Plan {
 		return tx.NeedPorts(ctx, platform.Port(fmt.Sprintf("%d/tcp", w.Port)))
 	})
 	return p.Plan
-}
-
-// requireSystemd refuses, before anything changes, a service that Haznedar runs as a systemd
-// unit of its own, where OpenRC runs the system (Alpine): it has no OpenRC script yet.
-func requireSystemd(what string) func(context.Context, *engine.Tx) error {
-	return func(_ context.Context, tx *engine.Tx) error {
-		if tx.Host().Init == "openrc" {
-			return fmt.Errorf("%s is not available with OpenRC yet: Haznedar runs it as a systemd service", what)
-		}
-		return nil
-	}
 }

@@ -1,6 +1,9 @@
 package iscsi
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseSessions(t *testing.T) {
 	out := "alias: hz-ubu24\tsid: 1 type: Normal session-state: LOGGED_IN\n" +
@@ -17,5 +20,14 @@ func TestParseSessions(t *testing.T) {
 	}
 	if ss := parseSessions(out, "iqn.2003-01.org.linux-iscsi.hz:vol2"); len(ss) != 1 || ss[0].Address != "10.0.0.5" {
 		t.Fatalf("%+v", ss)
+	}
+}
+
+func TestZvolLinkScript(t *testing.T) {
+	s := zvolLinkScript("data/iscsi-vol1")
+	for _, want := range []string{"\tneed zfs-import\n\tbefore targetcli\n", `= 'data/iscsi-vol1' ]`, `ln -sfn "$z" '/dev/zvol/data/iscsi-vol1'`, "mkdir -p '/dev/zvol/data'", "rm -f '/dev/zvol/data/iscsi-vol1'"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %q in:\n%s", want, s)
+		}
 	}
 }
