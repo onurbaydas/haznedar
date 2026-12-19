@@ -140,12 +140,12 @@ btrfs)
 esac
 
 step "restic backup and restore"
-H "haznedar task-save '{\"id\":\"bak1\",\"name\":\"docs backup\",\"kind\":\"backup\",\"share\":\"docs\",\"enabled\":true,\"schedule\":{\"every\":\"daily\",\"hour\":3,\"minute\":0},\"backup\":{\"repository\":\"/root/restic-repo\",\"password\":\"Backup-Passw0rd\",\"keep\":{\"daily\":7}}}'" >/dev/null || fail "backup task"
+BAK='{"id":"bak1","name":"docs backup","kind":"backup","share":"docs","enabled":true,"schedule":{"every":"daily","hour":3,"minute":0},"backup":{"repository":"/root/restic-repo","password":"Backup-Passw0rd","keep":{"daily":7}}}'
 if [ -n "${NO_RESTIC_RCLONE:-}" ]; then
-	H 'haznedar task-run bak1' >/dev/null 2>&1 || true
-	sleep 10
-	H 'haznedar tasks' | grep -q "not packaged" && pass "backup refused with the reason" || fail "backup: $(H 'haznedar tasks')"
+	# Refused when saved, with the reason, and nothing is installed for it.
+	OUT=$(H "haznedar task-save '$BAK'" 2>&1) && fail "backup task saved without restic" || { echo "$OUT" | grep -q "not packaged" && pass "backup refused with the reason" || fail "backup: $OUT"; }
 else
+H "haznedar task-save '$BAK'" >/dev/null || fail "backup task"
 H 'haznedar task-run bak1' >/dev/null && wait_task bak1 && pass "backup ran" || fail "backup"
 SNAP=$(H 'haznedar backups bak1' | js "d[0]['id']")
 H "haznedar backup-restore bak1 $SNAP" >/dev/null || fail "restore"
@@ -233,7 +233,7 @@ H 'haznedar audit' | grep -q 'PUT /api/v1/services/webdav' && pass "changes in t
 step "clean up and uninstall"
 SVCS="discovery s3 ftp webdav"; [ -z "${NO_DLNA:-}" ] && SVCS="dlna $SVCS"; SVCS="$SVCS sftp"
 for s in $SVCS; do H "haznedar service-set $s '{\"enabled\":false}'" >/dev/null || fail "turn off $s"; done
-TL="sync1 bak1"; [ -n "${NO_RESTIC_RCLONE:-}" ] && TL="bak1"; [ "$TASKS" = 3 ] && TL="$TL rep1"
+TL="sync1 bak1"; [ -n "${NO_RESTIC_RCLONE:-}" ] && TL=""; [ "$TASKS" = 3 ] && TL="$TL rep1"
 for t in $TL; do H "haznedar task-delete $t" >/dev/null || fail "delete task $t"; done
 [ -n "${NO_RESTIC_RCLONE:-}" ] || H 'haznedar cloud-delete local-s3' >/dev/null || fail "delete cloud account"
 H 'rm -rf /root/restic-repo'

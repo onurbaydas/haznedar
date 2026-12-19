@@ -519,10 +519,33 @@ func TestFileChangedByRemovalScriptsIsRemoved(t *testing.T) {
 	if res := w.e.Apply(context.Background(), p, nil); !res.OK {
 		t.Fatal(res)
 	}
-	w.pkgs.onRemove = func() { w.write(t, "/etc/nsswitch.conf", "hosts: files dns\n") }
+	w.pkgs.onRemove = func() {
+		// nss-mdns-config --disable: cp -a nsswitch.conf nsswitch.confbak, then edit.
+		w.write(t, "/etc/nsswitch.confbak", "hosts: files mdns_minimal dns\n")
+		w.write(t, "/etc/nsswitch.conf", "hosts: files dns\n")
+	}
 	w.e.Uninstall(context.Background())
 	if after := w.snapshot(); after != before {
 		t.Fatalf("not as before:\n%s\n---\n%s", before, after)
+	}
+}
+
+// A FILEbak that was there before the install is the admin's, even with the same content.
+func TestAdminsBakStays(t *testing.T) {
+	w := newWorld(t)
+	w.write(t, "/etc/nsswitch.confbak", "hosts: files mdns_minimal dns\n")
+	w.pkgs.deps["samba"] = nil
+	w.pkgs.onInstall = func() { w.write(t, "/etc/nsswitch.conf", "hosts: files mdns_minimal dns\n") }
+	p := Plan{Title: "p", Owner: "o", Steps: []Step{{Title: "pkg", Do: func(ctx context.Context, tx *Tx) error {
+		return tx.NeedPackages(ctx, platform.PkgSamba)
+	}}}}
+	if res := w.e.Apply(context.Background(), p, nil); !res.OK {
+		t.Fatal(res)
+	}
+	w.pkgs.onRemove = func() { w.write(t, "/etc/nsswitch.conf", "hosts: files dns\n") }
+	w.e.Uninstall(context.Background())
+	if s, _ := w.read("/etc/nsswitch.confbak"); s != "hosts: files mdns_minimal dns\n" {
+		t.Fatalf("admin's backup touched: %q", s)
 	}
 }
 

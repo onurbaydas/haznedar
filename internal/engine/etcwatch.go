@@ -171,6 +171,17 @@ func (e *Engine) etcRestore(ctx context.Context, changes []etcChange, policySame
 	sort.SliceStable(changes, func(i, j int) bool { return len(changes[i].Path) > len(changes[j].Path) })
 	for _, c := range changes {
 		cur, present := now[c.Path]
+		if !c.Existed && preRemove != nil {
+			// openSUSE's nss-mdns-config backs the file up as FILEbak (cp -a) before its removal
+			// script edits it. A backup that the removal made of a file the install created is a
+			// copy of Haznedar's: it goes too, if it is exactly that copy.
+			bak := c.Path + "bak"
+			if h, ok := now[bak]; ok && !strings.HasPrefix(h, "->") && h != dirMark {
+				if _, before := preRemove[bak]; !before && (h == preRemove[c.Path] || h == c.After) {
+					_ = os.Remove(e.path(bak))
+				}
+			}
+		}
 		if !c.Existed && !present {
 			// rpm keeps a config file that was changed after it was installed (here: by the
 			// scripts of other packages of the same install) as FILE.rpmsave when its package
