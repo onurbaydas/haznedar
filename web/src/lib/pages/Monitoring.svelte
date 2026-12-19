@@ -30,7 +30,10 @@
   function addHook() { n.webhooks = [...n.webhooks, { name: '', url: '', format: 'ntfy', token: '' }] }
   function setPort() { n.email.port = n.email.security === 'tls' ? 465 : n.email.security === 'starttls' ? 587 : 25 }
 
-  const formats: Record<string, string> = { ntfy: 'ntfy', gotify: 'Gotify', slack: 'Slack / Mattermost / Rocket.Chat', discord: 'Discord', json: 'JSON (own receiver)' }
+  const placeholders: Record<string, string> = { ntfy: 'https://ntfy.sh/my-nas-alerts', gotify: 'https://gotify.example.com/message', telegram: 'https://api.telegram.org', matrix: 'https://matrix.example.org', pushover: 'https://api.pushover.net/1/messages.json' }
+  const tokenLabel: Record<string, string> = { ntfy: 'Access token', gotify: 'Application token', telegram: 'Bot token', matrix: 'Access token', pushover: 'Application token' }
+  const targetLabel: Record<string, string> = { telegram: 'Chat ID', matrix: 'Room ID', pushover: 'User key' }
+  const formats: Record<string, string> = { ntfy: 'ntfy', gotify: 'Gotify', telegram: 'Telegram', matrix: 'Matrix', pushover: 'Pushover', slack: 'Slack / Mattermost / Rocket.Chat', discord: 'Discord', json: 'JSON (own receiver)' }
   const kindName: Record<string, string> = { short: 'Short SMART test', long: 'Long SMART test', scrub: 'Scrub' }
   const tasks = $derived(list<any>(v?.tasks))
   const metricsURL = $derived(location.origin + '/metrics')
@@ -76,14 +79,15 @@
       {/if}
 
       <h3>{t('Push notifications and chat')}</h3>
-      <p class="muted small">{t('ntfy and Gotify send to your phone; Slack, Mattermost, Rocket.Chat and Discord post to a channel through an incoming webhook address.')}</p>
+      <p class="muted small">{t('ntfy, Gotify, Telegram, Matrix and Pushover send to your phone; Slack, Mattermost, Rocket.Chat and Discord post to a channel through an incoming webhook address.')}</p>
       {#each n.webhooks as w, i}
         <div class="fields hook">
           <label>{t('Name')}<input bind:value={w.name} placeholder={t('e.g. phone')} /></label>
           <label>{t('Service')}<select bind:value={w.format}>{#each Object.entries(formats) as [k, label]}<option value={k}>{label}</option>{/each}</select></label>
-          <label class="wide">{t('Address')}<input bind:value={w.url} placeholder={w.format === 'ntfy' ? 'https://ntfy.sh/my-nas-alerts' : w.format === 'gotify' ? 'https://gotify.example.com/message' : 'https://…'} /></label>
-          {#if w.format === 'ntfy' || w.format === 'gotify'}
-            <label>{w.format === 'gotify' ? t('Application token') : t('Access token')} {#if w.format === 'ntfy'}<span class="muted">{t('(optional)')}</span>{/if}
+          <label class="wide">{t('Address')}<input bind:value={w.url} placeholder={placeholders[w.format] || 'https://…'} /></label>
+          {#if targetLabel[w.format]}<label>{t(targetLabel[w.format])}<input bind:value={w.target} placeholder={w.format === 'matrix' ? '!abc123:example.org' : ''} /></label>{/if}
+          {#if tokenLabel[w.format]}
+            <label>{t(tokenLabel[w.format])} {#if w.format === 'ntfy'}<span class="muted">{t('(optional)')}</span>{/if}
               <input type="password" bind:value={w.token} autocomplete="off" placeholder={list(v.tokensSet).includes(w.name) ? t('saved — leave empty to keep') : ''} /></label>
           {/if}
           <div class="end"><button class="danger" onclick={() => (n.webhooks = n.webhooks.filter((_: any, j: number) => j !== i))}>{t('Remove')}</button></div>

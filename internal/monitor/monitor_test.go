@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -121,13 +122,14 @@ func TestValidate(t *testing.T) {
 
 func TestWebhookFormats(t *testing.T) {
 	type got struct {
-		hdr  http.Header
-		body string
+		hdr          http.Header
+		body         string
+		method, path string
 	}
 	var last got
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
-		last = got{r.Header.Clone(), string(b)}
+		last = got{r.Header.Clone(), string(b), r.Method, r.URL.EscapedPath()}
 	}))
 	defer srv.Close()
 	m := Message{Host: "nas", Event: "opened", Severity: Critical, Title: "[nas] pool tank: degraded",
@@ -151,9 +153,20 @@ func TestWebhookFormats(t *testing.T) {
 		{FormatGotify, func(g got) bool {
 			return g.hdr.Get("X-Gotify-Key") == "tk" && strings.Contains(g.body, `"priority":8`)
 		}},
+		{FormatTelegram, func(g got) bool {
+			return g.path == "/bottk/sendMessage" && strings.Contains(g.body, `"chat_id":"!room:example.org"`) && strings.Contains(g.body, `"text":"[nas] pool tank: degraded\npool tank: degraded"`)
+		}},
+		{FormatMatrix, func(g got) bool {
+			return g.method == "PUT" && strings.HasPrefix(g.path, "/_matrix/client/v3/rooms/%21room:example.org/send/m.room.message/haznedar-") &&
+				g.hdr.Get("Authorization") == "Bearer tk" && strings.Contains(g.body, `"msgtype":"m.text"`)
+		}},
+		{FormatPushover, func(g got) bool {
+			v, err := url.ParseQuery(g.body)
+			return err == nil && v.Get("token") == "tk" && v.Get("user") == "!room:example.org" && v.Get("priority") == "1" && v.Get("message") == "pool tank: degraded"
+		}},
 	}
 	for _, c := range cases {
-		s := Settings{Webhooks: []Webhook{{Name: c.format, URL: srv.URL, Format: c.format, Token: "tk"}}}
+		s := Settings{Webhooks: []Webhook{{Name: c.format, URL: srv.URL, Format: c.format, Token: "tk", Target: "!room:example.org"}}}
 		if errs := sd.Send(context.Background(), s, m); len(errs) > 0 {
 			t.Fatalf("%s: %v", c.format, errs)
 		}
@@ -192,5 +205,28 @@ func TestDue(t *testing.T) {
 	}
 	if Due("off", time.Time{}, 2, at(7, 2, 0)) {
 		t.Fatal("off")
+	}
+}
+
+// A failed Telegram request must not put the bot token (it is in the URL) into logs.
+func TestWebhookErrorHidesToken(t *testing.T) {
+	s := Settings{Webhooks: []Webhook{{Name: "tg", URL: "http://127.0.0.1:1", Format: FormatTelegram, Token: "123:SECRET", Target: "42"}}}
+	errs := Sender{}.Send(context.Background(), s, Message{Title: "x"})
+	if len(errs) != 1 || strings.Contains(errs[0].Error(), "SECRET") {
+		t.Fatalf("errors: %v", errs)
+	}
+}
+
+func TestValidateNeedsTarget(t *testing.T) {
+	base := DefaultSettings()
+	for _, f := range []string{FormatTelegram, FormatMatrix, FormatPushover} {
+		base.Webhooks = []Webhook{{Name: f, URL: "https://example.org", Format: f, Token: "t"}}
+		if base.Validate() == nil {
+			t.Errorf("%s without a target was accepted", f)
+		}
+		base.Webhooks[0].Target = "x"
+		if err := base.Validate(); err != nil {
+			t.Errorf("%s: %v", f, err)
+		}
 	}
 }

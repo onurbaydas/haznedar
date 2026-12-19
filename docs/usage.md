@@ -143,7 +143,11 @@ never) until they are fixed. Channels:
 - **E-mail** through your mail provider or a relay (STARTTLS on 587, TLS on 465, or a local
   relay without encryption; a password is never sent unencrypted).
 - **ntfy** (to your phone; an access token is optional), **Gotify** (application token),
-  **Slack, Mattermost, Rocket.Chat** and **Discord** (incoming webhook address), or Haznedar's
+  **Telegram** (address `https://api.telegram.org`, the bot token from @BotFather and the chat
+  ID), **Matrix** (the homeserver address, an access token of the account that posts, and the
+  room ID such as `!abc123:example.org`; the account must be in the room), **Pushover**
+  (address `https://api.pushover.net/1/messages.json`, an application token and your user or
+  group key), **Slack, Mattermost, Rocket.Chat** and **Discord** (incoming webhook address), or Haznedar's
   own **JSON** for anything else:
 
 ```json

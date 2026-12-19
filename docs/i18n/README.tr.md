@@ -84,7 +84,7 @@ kalır.
   - Etkinlik sayfası neyin, kim tarafından, hangi komutlarla yapıldığını gösterir.
 - **Ölmekte olan diski fark eder.**
   - SMART sağlığı, zamanlanmış öz testler ve scrub işlemleri.
-  - E-posta, ntfy, Gotify, Slack, Discord veya webhook ile uyarılar.
+  - E-posta, ntfy, Gotify, Telegram, Matrix, Pushover, Slack, Discord veya webhook ile uyarılar.
   - Prometheus metrikleri ([uyarı kuralları](../../contrib/prometheus) dahil).
 - **Sade dil, açık ya da koyu tema.** Hiç sunucu kurmamış biri için yazıldı; her ayrıntı bir tık
   derinde. Türkçe ve İngilizce arayüz, CLI ve token'lı REST API. Linux hesaplarınızla giriş,

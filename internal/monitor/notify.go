@@ -58,6 +58,15 @@ const (
 	FormatDiscord = "discord" // Discord webhooks: {"content": …}
 	FormatNtfy    = "ntfy"    // ntfy: the text as body, title and priority in headers
 	FormatGotify  = "gotify"  // Gotify: POST …/message with an application token
+	// Telegram Bot API: URL is the API (https://api.telegram.org), Token the bot token,
+	// Target the chat ID (sendMessage).
+	FormatTelegram = "telegram"
+	// Matrix client-server API: URL is the homeserver, Token an access token, Target the room
+	// ID (!abc:example.org); the message is an m.room.message of type m.text.
+	FormatMatrix = "matrix"
+	// Pushover: URL is https://api.pushover.net/1/messages.json, Token the application
+	// token, Target the user or group key.
+	FormatPushover = "pushover"
 )
 
 // Webhook is an HTTP endpoint alerts are posted to.
@@ -65,7 +74,8 @@ type Webhook struct {
 	Name   string `json:"name"`
 	URL    string `json:"url"`
 	Format string `json:"format"`
-	Token  string `json:"token,omitempty"` // Gotify application token, ntfy access token
+	Token  string `json:"token,omitempty"`  // Gotify application token, ntfy access token, Telegram bot token …
+	Target string `json:"target,omitempty"` // Telegram chat ID, Matrix room ID, Pushover user key
 }
 
 // Validate checks settings before they are saved.
@@ -115,11 +125,26 @@ func (s Settings) Validate() error {
 		}
 		switch w.Format {
 		case FormatJSON, FormatSlack, FormatDiscord, FormatNtfy, FormatGotify:
+		case FormatTelegram, FormatMatrix, FormatPushover:
+			if w.Target == "" {
+				return fmt.Errorf("webhook %s: enter the %s", w.Name, map[string]string{
+					FormatTelegram: "chat ID", FormatMatrix: "room ID", FormatPushover: "user key"}[w.Format])
+			}
+			if w.Format == FormatTelegram && strings.ContainsAny(w.Token, "/?#") {
+				return fmt.Errorf("webhook %s: the bot token looks wrong", w.Name)
+			}
 		default:
 			return fmt.Errorf("webhook %s: unknown format %q", w.Name, w.Format)
 		}
-		if w.Format == FormatGotify && w.Token == "" {
-			return fmt.Errorf("webhook %s: Gotify needs an application token", w.Name)
+		if w.Token == "" {
+			switch w.Format {
+			case FormatGotify, FormatPushover:
+				return fmt.Errorf("webhook %s: it needs an application token", w.Name)
+			case FormatTelegram:
+				return fmt.Errorf("webhook %s: it needs the bot token", w.Name)
+			case FormatMatrix:
+				return fmt.Errorf("webhook %s: it needs an access token", w.Name)
+			}
 		}
 	}
 	return nil
@@ -182,6 +207,7 @@ func (sd Sender) post(ctx context.Context, w Webhook, m Message) error {
 	text := m.Text()
 	var body []byte
 	ctype := "application/json"
+	method, target := http.MethodPost, w.URL
 	hdr := map[string]string{}
 	switch w.Format {
 	case FormatSlack:
@@ -217,12 +243,42 @@ func (sd Sender) post(ctx context.Context, w Webhook, m Message) error {
 		}
 		body, _ = json.Marshal(map[string]any{"title": m.Title, "message": text, "priority": prio})
 		hdr["X-Gotify-Key"] = w.Token
+	case FormatTelegram:
+		target = strings.TrimRight(w.URL, "/") + "/bot" + w.Token + "/sendMessage"
+		c := m.Title + "\n" + text
+		if len([]rune(c)) > 4000 { // Telegram's limit is 4096 characters
+			c = string([]rune(c)[:4000]) + " …"
+		}
+		body, _ = json.Marshal(map[string]any{"chat_id": w.Target, "text": c})
+	case FormatMatrix:
+		id := make([]byte, 8)
+		_, _ = rand.Read(id)
+		method = http.MethodPut
+		target = strings.TrimRight(w.URL, "/") + "/_matrix/client/v3/rooms/" + url.PathEscape(w.Target) +
+			"/send/m.room.message/haznedar-" + hex.EncodeToString(id)
+		body, _ = json.Marshal(map[string]string{"msgtype": "m.text", "body": m.Title + "\n" + text})
+		hdr["Authorization"] = "Bearer " + w.Token
+	case FormatPushover:
+		prio := "-1"
+		switch m.Severity {
+		case Critical:
+			prio = "1"
+		case Warning:
+			prio = "0"
+		}
+		c := text
+		if len([]rune(c)) > 1000 { // Pushover's limit is 1024 characters
+			c = string([]rune(c)[:1000]) + " …"
+		}
+		body = []byte(url.Values{"token": {w.Token}, "user": {w.Target}, "title": {firstRunes(m.Title, 250)},
+			"message": {c}, "priority": {prio}}.Encode())
+		ctype = "application/x-www-form-urlencoded"
 	default:
 		body, _ = json.Marshal(Payload{Source: "haznedar", Message: m, Text: text})
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return errors.New("the address is not valid")
 	}
 	req.Header.Set("Content-Type", ctype)
 	req.Header.Set("User-Agent", "haznedar")
@@ -235,6 +291,11 @@ func (sd Sender) post(ctx context.Context, w Webhook, m Message) error {
 	}
 	resp, err := c.Do(req)
 	if err != nil {
+		// The error names the URL, which carries the Telegram bot token: keep only the cause.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			return ue.Err
+		}
 		return err
 	}
 	defer resp.Body.Close()
@@ -369,6 +430,13 @@ func Compose(host string, s Settings, ch Changes, remind []Issue, t time.Time) (
 		}
 	}
 	return m, true
+}
+
+func firstRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
 }
 
 func worst(is []Issue) string {
