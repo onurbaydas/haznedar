@@ -50,6 +50,6 @@ reason before changing anything.
 | Project quotas | ext4/XFS project quotas, so a share on such a pool gets a hard size limit |
 | Translations reviewed by native speakers | German, Spanish, French, Russian and most of Brazilian Portuguese are machine-assisted |
 | arm64 | the release script builds arm64 with an arm64 Go toolchain and qemu-user; published binaries stay amd64 until an arm64 machine has run the tests |
-| OpenRC (Alpine): the rest | pools, users, SMB and NFS run on Alpine; encrypted pools, quotas, S3 and WebDAV still need OpenRC counterparts of their systemd units, and the other services a test run |
+| OpenRC (Alpine): the rest | everything but directory sign-in runs on Alpine; LVM, single-disk pools and adopting arrays have not been run there yet |
 
 Nothing here is dropped or postponed indefinitely; the order follows what protects data first.

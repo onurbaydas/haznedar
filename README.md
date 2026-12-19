@@ -60,9 +60,8 @@ package manager, and writes down every file, package, service and setting it tou
 `haznedar uninstall` takes all of it back. Your pools and files stay.
 
 > **Status: 0.3, beta.** Every feature listed as done in [docs/features.md](docs/features.md)
-> passes our end-to-end tests on real VMs: the install test on fourteen systems, the feature
-> test on thirteen (Alpine: pools and shares so far, [docs/support.md](docs/support.md)). An
-> uninstall then leaves them
+> passes our end-to-end tests on real VMs: the install test and the feature test on fourteen
+> systems ([docs/support.md](docs/support.md)). An uninstall then leaves them
 > identical to before: packages, every file in `/etc` and `/usr/local` by hash, units,
 > services, mounts, firewall, accounts. It has not yet run on many real NAS boxes, and nobody
 > outside the project has reviewed its security. Try it on a spare machine or in a VM first,

@@ -12,7 +12,7 @@ real (virtual) machine; the test that proves it is named next to it.
 | Transaction engine (ledger, rollback, crash recovery, reference-counted shared resources, uninstall) | done | `go test ./internal/engine` |
 | Platform layer (os-release, apt/dnf/zypper/pacman/apk, systemd/OpenRC, firewalld/ufw) | written, unit tested | `go test ./internal/platform`; VM matrix below |
 | Disks (lsblk inventory, safety classification), SMART | done | unit tests on real lsblk output; VM |
-| Pools: mdadm RAID, ZFS, Btrfs, LVM thin, single disk, LUKS2 encryption | done; disk failures and replacements on all four RAID kinds; single disk fixed 2026-12-19 (it had never worked) | `dev/lab/e2e-basic.sh`, `dev/lab/e2e-disks.sh` |
+| Pools: mdadm RAID, ZFS, Btrfs, LVM thin, single disk, LUKS2 encryption | done; disk failures and replacements on all four RAID kinds; single disk fixed 2026-12-19 (it had never worked); encryption tested from 2026-12-19 (two bugs fixed) | `dev/lab/e2e-basic.sh`, `dev/lab/e2e-disks.sh`, `dev/lab/e2e-encrypt.sh` |
 | Users and groups (system account + Samba password) | done | e2e |
 | Shares: SMB (ACLs, recycle bin, Time Machine, previous versions), NFS (squash/mapping) | done | e2e: SMB from host, NFS from a client VM |
 | Lab: throwaway VMs from cloud images, clean-uninstall snapshot diff | done | `dev/lab/lab.sh`, `dev/lab/snapshot.sh` |
@@ -79,6 +79,9 @@ real (virtual) machine; the test that proves it is named next to it.
 | 2026-12-19 | Alpine Linux 3.25 (tiny cloud image, OpenRC, musl) | e2e-install with the musl build: ZFS mirror (zfs-virt), sign-in with a system account (/etc/shadow), user, share, SMB, reboot, uninstall | 18/18, identical (after the fixes below) |
 | 2026-12-19 | Alpine Linux 3.25 | e2e-basic: Btrfs raid1, then mdadm RAID 5 + ext4 (OpenRC mount scripts) | all pass on both, identical, share files intact |
 | 2026-12-19 | Alpine Linux 3.25 | v0.3.2 from GitHub: `curl -fsSL …/releases/latest/download/install.sh \| sh` picks the musl build, service started, web interface answers, `haznedar uninstall` | works, nothing left |
+| 2026-12-19 | Alpine 3.25; Debian 12; Ubuntu 24.04 | `dev/lab/e2e-encrypt.sh`: an encrypted pool that unlocks at boot, files, a reboot, destroy, uninstall. Alpine: LUKS2 on mdadm RAID 1 + ext4 with quotas, LUKS2 under Btrfs RAID 1, ZFS native encryption; Debian 12: LUKS2 on mdadm RAID 1 + ext4 with quotas; Ubuntu 24.04: ZFS native encryption | all pass, identical (after the fixes below: the first runs found two encryption bugs on every system) |
+| 2026-12-19 | Alpine 3.25 (ZFS mirror) | e2e-features zfs: spare, 3-way mirror, ZFS quota, replication, restic backup and restore, WebDAV and S3 under supervise-daemon, FTPS, SFTP, rclone sync through S3, mDNS, WS-Discovery, DLNA, iSCSI zvol logged in from the VM | 25/25, identical (after the fixes below) |
+| 2026-12-19 | Ubuntu 24.04 (ZFS mirror) | e2e-features zfs again with the OpenRC and encryption changes | 25/25, identical |
 
 e2e-install checks: install answers on :8421; web interface and CSP header served; API refuses
 without sign-in, with a wrong password and for non-admins; PAM sign-in of a real account in
@@ -295,6 +298,22 @@ intact on the pool.
   - The install created /var/log/haznedar.log without recording it; now recorded.
   - Lab: tiny-cloud leaves accounts locked (`!`), and Alpine's sshd (no PAM) refuses keys for
     them; the lab sets `*` instead. Lab SSH runs with BatchMode so it never asks for a password.
+- Encryption had no lab test until `dev/lab/e2e-encrypt.sh` (2026-12-19); its first runs found:
+  - Destroying an encrypted mdadm pool failed: LUKS sits on the array, but the array was stopped
+    before LUKS was closed (device busy), and the comment said the reverse. LUKS is closed first.
+  - An encrypted ZFS pool that unlocks at boot stayed locked after a reboot on Ubuntu 24.04:
+    Ubuntu masks `zfs-load-key.service`, and the mount generator loads keys only with a
+    `zfs-list.cache`. Each such pool now gets `haznedar-zfs-key-<pool>.service` (before
+    `zfs-mount`), which loads only its key. On Alpine, `zfs-load-key` is enabled instead.
+- OpenRC (Alpine), found by the feature test:
+  - vsftpd reads `/etc/vsftpd/vsftpd.conf` there, not `/etc/vsftpd.conf`; and PAM comes only as
+    vsftpd's dependency, with no shared stack to include: the FTP PAM file uses `pam_unix`
+    directly where none of common-auth, password-auth or system-auth exists.
+  - Disks of a destroyed pool kept their old partitions in the kernel (no udev to reread the
+    table), so ZFS labels inside them still showed: the partitions are wiped too and the table
+    reread.
+- The quota tools package is `quota-tools` on Arch (and Alpine), not `quota` (checked on
+  archlinux.org); quotas there had never been asked for in a test (Arch is tested with Btrfs).
 
 ## Decisions
 
@@ -500,8 +519,9 @@ package to every install. The musl build (`-tags shadow`) reads the account's li
 and checks the password with musl's crypt (SHA-512, SHA-256, bcrypt, MD5 hashes); locked,
 expired and must-change accounts are refused, the comparison is constant-time. Directory accounts
 (SSSD, winbind) are therefore not usable for sign-in on Alpine. The glibc build keeps PAM.
-On OpenRC, Haznedar refuses what it can only run as a systemd service so far (S3, WebDAV) and
-what needs systemd-cryptsetup or quota units (encryption, quotas), with the reason.
+On OpenRC, Haznedar's own services (S3, WebDAV) get OpenRC scripts run by supervise-daemon,
+logging to syslog; each pool's script also opens its LUKS layers from the key file and carries
+the quota mount options.
 
 ### D21 — SELinux booleans are tracked per boolean, not per file
 

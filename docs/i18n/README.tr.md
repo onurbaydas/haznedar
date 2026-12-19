@@ -49,8 +49,7 @@ kalır.
 
 > **Durum: 0.3, beta.** [docs/features.md](../features.md) dosyasında "bitti" olarak
 > listelenen her özellik, gerçek sanal makinelerdeki uçtan uca testlerimizi geçiyor: kurulum
-> testi on dört sistemde, özellik testi on üç sistemde (Alpine'de şimdilik havuzlar ve
-> paylaşımlar, [docs/support.md](../support.md)). Kaldırmanın ardından
+> testi ve özellik testi on dört sistemde ([docs/support.md](../support.md)). Kaldırmanın ardından
 > sistem önceki hâliyle birebir aynı: paketler, `/etc` ve `/usr/local` altındaki her dosya
 > (hash ile), birimler, servisler, bağlamalar, güvenlik duvarı, hesaplar. Henüz pek çok gerçek
 > NAS cihazında çalışmadı ve güvenliğini proje dışından kimse incelemedi. Önce boş bir makinede

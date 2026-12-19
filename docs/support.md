@@ -23,7 +23,7 @@ directories must be identical. The dates and results are in [PROGRESS.md](../PRO
 | Arch Linux | rolling (2026-12) | amd64 | Btrfs | ZFS not available (AUR only) |
 | openSUSE Tumbleweed | rolling (2026-12) | amd64 | Btrfs | Minimal-VM image needs `kernel-default` for RAID (explained before anything changes) |
 | openSUSE Leap | 16.0 | amd64 | Btrfs | As Tumbleweed: the Minimal-VM image needs `kernel-default` (and `open-iscsi` to connect to iSCSI) |
-| Alpine Linux | 3.25 | amd64 | ZFS | OpenRC, musl: the `-musl` build, sign-in against `/etc/shadow`. Pools, users, SMB and NFS shares tested; encryption, quotas, S3 and WebDAV not yet (refused with the reason) — see below |
+| Alpine Linux | 3.25 | amd64 | ZFS | OpenRC, musl: the `-musl` build, sign-in against `/etc/shadow`. Install, pools, encryption, quotas and the feature test passed; no directory sign-in — see below |
 
 ## What decides support
 
@@ -60,22 +60,27 @@ it is not listed above.
 ## Alpine Linux
 
 Tested on Alpine 3.25 (the `tiny` cloud image, `virt` kernel) with `dev/lab/e2e-install.sh` (ZFS
-mirror) and `dev/lab/e2e-basic.sh` (Btrfs RAID 1, Linux RAID 5 with ext4): sign-in, pool, user,
-SMB and NFS shares used from other machines, a change that fails and is rolled back, a reboot,
-and an uninstall after which the system is identical. What is different there:
+mirror), `dev/lab/e2e-basic.sh` (Btrfs RAID 1, Linux RAID 5 with ext4), `dev/lab/e2e-encrypt.sh`
+(LUKS2 on Linux RAID 1 with ext4 and quotas, LUKS2 under Btrfs RAID 1, ZFS native encryption,
+each unlocked at boot) and `dev/lab/e2e-features.sh` (ZFS: spare, 3-way mirror, quotas,
+replication, backup, WebDAV, FTPS, SFTP, S3 with a cloud sync, mDNS, WS-Discovery, DLNA, an
+iSCSI volume): each ends with an uninstall after which the system is identical. What is
+different there:
 
 - Busybox's `lsblk`, `findmnt`, `wipefs` and `blkid` lack options Haznedar uses, and there is no
   `useradd`: Haznedar installs util-linux's tools at install and `shadow` when it first manages
   accounts, and removes them again on uninstall.
-- Alpine uses mdev, not udev, so nothing assembles RAID arrays or finds Btrfs devices at boot by
-  itself: each pool's own OpenRC script (`/etc/init.d/haznedar-pool-<name>`) does that before
-  it mounts the pool. ZFS pools use Alpine's `zfs-import` and `zfs-mount`, which Haznedar adds to
-  the default runlevel. The ZFS module matches the kernel flavor (`zfs-virt`, `zfs-lts`).
-- Not available on OpenRC yet, refused with the reason before anything changes: encrypted pools
-  (they unlock at boot through systemd-cryptsetup), quotas on ext4/XFS pools (the options live in
-  the systemd mount unit), S3 and WebDAV (Haznedar runs them as systemd units). Adopting
-  existing RAID arrays and the other services (FTP, SFTP, backups, iSCSI …) have not been run on
-  Alpine yet. Directory sign-in (AD/LDAP) is not available: SSSD and realmd need glibc.
+- Alpine uses mdev, not udev, so nothing assembles RAID arrays, opens LUKS or finds Btrfs devices
+  at boot by itself: each pool's own OpenRC script (`/etc/init.d/haznedar-pool-<name>`) does that
+  before it mounts the pool, with the pool's quota options. ZFS pools use Alpine's `zfs-import`,
+  `zfs-mount` and (encrypted) `zfs-load-key`, which Haznedar adds to the default runlevel. The
+  ZFS module matches the kernel flavor (`zfs-virt`, `zfs-lts`). mdev makes no `/dev/zvol` links
+  either: each iSCSI volume on ZFS gets a script that links it by name before `targetcli`
+  restores the exports.
+- Haznedar's own services (WebDAV, the S3 gateway) run under `supervise-daemon` and log to the
+  system log.
+- Not available: directory sign-in (AD/LDAP), because SSSD and realmd need glibc. Adopting
+  existing RAID arrays has not been run on Alpine yet.
 
 ## Pool types per system
 
@@ -87,12 +92,15 @@ and an uninstall after which the system is identical. What is different there:
 | RHEL family | ✓ (OpenZFS kmod; CentOS Stream: DKMS, selectable, not recommended) | — (RHEL has no Btrfs) | ✓ | ✓ | ✓ | ✓ |
 | Arch | — (AUR only, Haznedar does not build from the AUR) | ✓ | ✓ | ✓ | ✓ | ✓ |
 | openSUSE | — (only in an unofficial repository without signed modules) | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Alpine | ✓ (`zfs` with the module for the kernel flavor, e.g. `zfs-virt`) | ✓ | ✓ | not yet run | not yet run | — (not on OpenRC yet) |
+| Alpine | ✓ (`zfs` with the module for the kernel flavor, e.g. `zfs-virt`) | ✓ | ✓ | not yet run | not yet run | ✓ |
 
 Tested pool types so far: mdadm RAID 5 with ext4 (Debian 13) and XFS (Rocky 10), ZFS raidz1
 (Ubuntu 24.04) and mirror (Ubuntu 24.04/26.04, Rocky 10, AlmaLinux 9), Btrfs raid1 and raid1c3.
-LVM thin, single-disk, encrypted pools and ZFS through DKMS are implemented and have their own
-tests pending.
+Encrypted pools that unlock at boot are tested with `dev/lab/e2e-encrypt.sh`: LUKS2 on mdadm
+RAID 1 with ext4 and quotas (Debian 12, Alpine), LUKS2 under Btrfs RAID 1 (Alpine), ZFS native
+encryption (Ubuntu 24.04, Alpine). LVM thin is tested with `dev/lab/e2e-disks.sh` and
+`dev/lab/e2e-iscsi.sh`, single-disk pools in `dev/lab/e2e-directory.sh`; ZFS through DKMS has no
+test of its own yet.
 
 Why ZFS is not recommended where it is compiled: the build takes minutes, and after a kernel
 update the pool cannot be used until the module has been rebuilt for the new kernel (a Fedora
