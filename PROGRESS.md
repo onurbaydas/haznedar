@@ -75,6 +75,7 @@ real (virtual) machine; the test that proves it is named next to it.
 | 2026-12-19 | Arch | `packaging/aur` built with makepkg, installed, `haznedar install`, HTTPS answers, `haznedar uninstall`, `pacman -R` | identical |
 | 2026-12-19 | Ubuntu 22.04 (ZFS mirror), AlmaLinux 8 (mdraid XFS), CentOS Stream 9 (mdraid XFS), openSUSE Leap 16 (Btrfs) | e2e-install and e2e-features with the release binary; on AlmaLinux 8 backup, cloud sync and DLNA must be refused (not in EPEL 8) and SFTP first refused, then used after the admin added the `Include` line | all pass, identical after uninstall (after the fixes below) |
 | 2026-12-19 | Debian 11 | install attempt | not supported: LTS ended 2026-08-31 ([debian.org](https://www.debian.org/News/2026/20260831)); `bullseye-security` returned 404 for files its index listed |
+| 2026-12-19 | AlmaLinux 8 (.rpm), Ubuntu 22.04 (.deb), Arch (AUR) | v0.3.1 packages: install, web interface answers, completion files in place, `haznedar uninstall`, package removal; the PKGBUILD with the release's checksums through makepkg | identical on all three (the first v0.3.1 build had failed: the rpm spec listed the completion files under %install; fixed, and CI now builds both packages) |
 
 e2e-install checks: install answers on :8421; web interface and CSP header served; API refuses
 without sign-in, with a wrong password and for non-admins; PAM sign-in of a real account in
