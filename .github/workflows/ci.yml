@@ -36,6 +36,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: shellcheck -S warning scripts/*.sh dev/lab/*.sh dev/demo/*.sh packaging/*.sh
+  packages:
+    # The release builds these only when a tag is pushed; a broken spec would otherwise first
+    # show at release time (it did for v0.3.1).
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Release binary, .deb and .rpm (in containers, as the release does)
+        run: go mod download && VERSION=v0.0.0-ci scripts/release.sh && VERSION=v0.0.0-ci scripts/packages.sh
   contrib:
     runs-on: ubuntu-24.04
     steps:
