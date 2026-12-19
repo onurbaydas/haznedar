@@ -19,6 +19,11 @@
     try { const r = await api('POST', `/pools/${p.name}/grow`); grewMsg = r.grew ? t('Pool {name} now uses all of its disks’ space.', { name: p.name }) : t('There was no unused space to add.'); load() }
     catch (e) { error = errorText(e) }
   }
+  async function mountDegraded(p: any) {
+    if (!window.confirm(t('Mount {name} with a disk missing? Replace the disk soon after: one more failure loses the data.', { name: p.name }))) return
+    try { await api('POST', `/pools/${p.name}/mount-degraded`); load() }
+    catch (e) { error = errorText(e) }
+  }
   let wizard = $state(false), removing = $state<any>(null), smart = $state<any>(null)
 
   async function load() {
@@ -70,6 +75,7 @@
           {#if p.adopted}<span class="badge b-muted">{t('Adopted')}</span>{/if}
           <span class="spacer"></span>
           {#if p.type !== 'single'}<button onclick={() => (changing = p)}>{t('Disks…')}</button>{/if}
+          {#if p.type === 'btrfs' && p.health === 'unavailable' && (p.members || []).some((m: any) => m.state === 'missing')}<button class="danger" onclick={() => mountDegraded(p)}>{t('Mount degraded')}</button>{/if}
           <button onclick={() => grow(p)} title={t('Use space added to the disks, after they were replaced by bigger ones or grown')}>{t('Grow')}</button>
           <button class="danger" onclick={() => startRemove(p)}>{t('Remove…')}</button>
         </div>

@@ -165,7 +165,9 @@ cmd_tidy() {
 	V vol-list "$POOL" | awk -v p="hz-$name-new-" 'index($1, p) == 1 {print $1}' | while read -r v; do
 		V vol-delete --pool "$POOL" "$v" >/dev/null 2>&1 || true
 	done
-	# Power off and on: pulled disks are back, as in the VM's definition.
+	# Power off and on: pulled disks are back, as in the VM's definition. Sync first: a power
+	# cut loses what the guest had not written yet.
+	(cmd_ssh "$name" sync) >/dev/null 2>&1 || true
 	V destroy "hz-$name" >/dev/null 2>&1 || true
 	V start "hz-$name" >/dev/null
 	for _ in $(seq 1 100); do (cmd_ssh "$name" true) 2>/dev/null && break; sleep 3; done

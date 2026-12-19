@@ -105,3 +105,31 @@ func TestBtrfsScrubActivity(t *testing.T) {
 		t.Fatalf("never run: %q", got)
 	}
 }
+
+// btrfs-progs 6.2 (Debian 12) with one disk of a RAID 1 pulled out of the running VM.
+func TestParseBtrfsShowMissing(t *testing.T) {
+	out := "Label: 'data'  uuid: fab2c5c7-7559-4d10-a7ec-823170fdf35e\n\tTotal devices 2 FS bytes used 210108416\n" +
+		"\tdevid    1 size 4294967296 used 706281472 path /dev/vdb\n" +
+		"\tdevid    2 size 0 used 0 path /dev/disk/by-id/virtio-HZLAB-deb12-C MISSING\n"
+	m, h, p := parseBtrfsShow(out, "online", nil)
+	if h != "degraded" || len(p) != 1 || len(m) != 2 || m[1].Path != "/dev/disk/by-id/virtio-HZLAB-deb12-C" || m[1].State != "missing" || m[0].State != "online" {
+		t.Fatalf("%q %v %+v", h, p, m)
+	}
+	old := "\tdevid    1 size 4294967296 used 706281472 path /dev/vdb\n\t*** Some devices missing\n"
+	if _, h, _ := parseBtrfsShow(old, "online", nil); h != "degraded" {
+		t.Fatal("older btrfs-progs wording not seen")
+	}
+	if _, h, _ := parseBtrfsShow("\tdevid    1 size 4294967296 used 1 path /dev/vdb\n", "online", nil); h != "online" {
+		t.Fatal("healthy pool marked degraded")
+	}
+}
+
+func TestBtrfsDevIDOfMissingDisk(t *testing.T) {
+	st := PoolStatus{Detail: "\tdevid    1 size 4294967296 used 706281472 path /dev/vdb\n" +
+		"\tdevid    2 size 0 used 0 path /dev/disk/by-id/virtio-HZLAB-deb12-C MISSING\n"}
+	for path, want := range map[string]string{"": "2", "/dev/disk/by-id/virtio-HZLAB-deb12-C": "2", "/dev/vdb": "1", "/dev/vdx": ""} {
+		if got := btrfsDevID(st, path); got != want {
+			t.Errorf("%q: devid %q, want %q", path, got, want)
+		}
+	}
+}

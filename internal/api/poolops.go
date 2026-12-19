@@ -13,6 +13,7 @@ func (s *Server) poolOpsRoutes(m *http.ServeMux, g func(http.HandlerFunc) http.H
 	m.HandleFunc("POST /api/v1/pools/{name}/disks/check", g(s.checkDiskChange))
 	m.HandleFunc("POST /api/v1/pools/{name}/disks", g(s.changeDisks))
 	m.HandleFunc("POST /api/v1/pools/{name}/grow", g(s.growPool))
+	m.HandleFunc("POST /api/v1/pools/{name}/mount-degraded", g(s.mountDegraded))
 	m.HandleFunc("GET /api/v1/adoptable", g(s.adoptable))
 	m.HandleFunc("POST /api/v1/pools/adopt", g(s.adoptPool))
 }
@@ -58,6 +59,14 @@ func (s *Server) growPool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"grew": grew})
+}
+
+func (s *Server) mountDegraded(w http.ResponseWriter, r *http.Request) {
+	if err := s.App.MountDegraded(r.Context(), r.PathValue("name")); err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"mounted": true})
 }
 
 func (s *Server) adoptable(w http.ResponseWriter, r *http.Request) {

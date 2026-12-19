@@ -41,6 +41,7 @@ var apiCmds = map[string]apiCmd{
 	"group-members":         {Method: "PUT", Path: "/api/v1/groups/{0}/members", Args: []string{"GROUP"}, Body: true, Help: `e.g. family '{"members":["alice","bora"]}'`},
 	"group-delete":          {Method: "DELETE", Path: "/api/v1/groups/{0}", Args: []string{"GROUP"}, Help: "delete a group Haznedar made"},
 	"user-groups":           {Method: "PUT", Path: "/api/v1/users/{0}/groups", Args: []string{"USER"}, Body: true, Help: `e.g. alice '{"groups":["family"]}'`},
+	"pool-mount-degraded":   {Method: "POST", Path: "/api/v1/pools/{0}/mount-degraded", Args: []string{"POOL"}, Help: "mount a Btrfs pool that lost a disk, so the disk can be replaced"},
 	"pool-grow":             {Method: "POST", Path: "/api/v1/pools/{0}/grow", Args: []string{"POOL"}, Help: "let the file system use all of a grown pool"},
 	"adoptable":             {Method: "GET", Path: "/api/v1/adoptable", Help: "pools and file systems on this server Haznedar could manage"},
 	"quotas":                {Method: "GET", Path: "/api/v1/quotas", Help: "user and group quotas: where they can be set, limits and use"},

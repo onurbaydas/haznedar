@@ -111,3 +111,23 @@ func TestGrowMDArray(t *testing.T) {
 		}
 	}
 }
+
+// A ZFS mirror whose disks ZFS partitioned itself is grown by naming the whole disks: with the
+// partition, `zpool online -e` cannot relabel the disk (found on Ubuntu 24.04, ZFS 2.2).
+func TestGrowZFSNamesWholeDisks(t *testing.T) {
+	r := &scripted{out: map[string]string{
+		"zpool list -HPv -o name data": "data\n\tmirror-0\n\t\t/dev/disk/by-id/virtio-HZN1-part1\n\t\t/dev/vdg\n",
+	}}
+	if _, err := growZFS(context.Background(), r, "data"); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(r.ran, "\n")
+	for _, want := range []string{"zpool online -e data /dev/disk/by-id/virtio-HZN1\n", "zpool online -e data /dev/vdg\n"} {
+		if !strings.Contains(got+"\n", want) {
+			t.Errorf("did not run %q; ran:\n%s", strings.TrimSpace(want), got)
+		}
+	}
+	if strings.Contains(got, "-part1") && strings.Contains(got, "online -e data /dev/disk/by-id/virtio-HZN1-part1") {
+		t.Errorf("named the partition although the whole disk worked:\n%s", got)
+	}
+}

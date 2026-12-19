@@ -80,6 +80,7 @@ export async function demoAPI(method: string, path: string, body?: any): Promise
   }
   if (/^\/pools\/[^/]+\/disks\/check$/.test(bare)) return { what: 'In the demo every change is allowed; a real system explains here what the change would do, before anything is changed.' }
   if (/^\/pools\/[^/]+\/grow$/.test(bare)) return { grew: false }
+  if (/^\/pools\/[^/]+\/mount-degraded$/.test(bare)) return { mounted: true }
   if (/^\/cloud\/[^/]+\/test$/.test(bare)) return { ok: true }
   if (/^\/tasks\/[^/]+\/backups\/[^/]+\/restore$/.test(bare)) return { target: '/srv/haznedar/tank/family/restored-demo' }
   if (method === 'PUT' && bare === '/monitor/notify') return clone(data['/monitor'])

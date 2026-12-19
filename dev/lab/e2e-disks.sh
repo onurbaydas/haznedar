@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2015,SC2016 # pass/fail never fail themselves; the quoted text runs on the VM
 # Disk failures and disk changes, end to end on one lab VM, with disks really taken out of and
 # put into the running VM (dev/lab/lab.sh pull/plug):
 #
@@ -35,11 +36,11 @@ data_ok() { H 'sha256sum --quiet -c /root/blob.sum' && pass "data intact ($*)" |
 alert_open() { H 'haznedar alerts' | js "any(a['id']=='pool:data:health' for a in d)"; }
 # Kernel name of a disk put in with plug (the guest may reuse a free name).
 kname() { H "basename \$(readlink -f /dev/disk/by-id/virtio-$1)"; }
-plug() { # plug TARGET SIZE: put a new disk in, print its kernel name
+plug() { # plug TARGET SIZE: put a new disk in, print its kernel name and its serial
 	local ser
 	ser=$($L plug "$VM" "$1" "$2" | tail -n1)
 	for _ in $(seq 1 20); do H "test -e /dev/disk/by-id/virtio-$ser" && break; sleep 1; done
-	kname "$ser"
+	echo "$(kname "$ser") $ser"
 }
 wait_copy() { # until no rebuild, resilver, replace or balance runs
 	for _ in $(seq 1 300); do
@@ -76,13 +77,19 @@ case $TYPE in
 mdraid) CREATE="{\"name\":\"data\",\"type\":\"mdraid\",\"layout\":\"raid1\",\"fs\":\"$FS\",\"disks\":[\"vdb\",\"vdc\"]}" ;;
 zfs) CREATE='{"name":"data","type":"zfs","layout":"mirror","disks":["vdb","vdc"]}' ;;
 btrfs) CREATE='{"name":"data","type":"btrfs","layout":"raid1","disks":["vdb","vdc"]}' ;;
-lvm) CREATE='{"name":"data","type":"lvm","layout":"thin","fs":"ext4","disks":["vdb"]}' ;;
+lvm) CREATE='{"name":"data","type":"lvm","layout":"linear","disks":["vdb"]}' ;;
 *) fail "type $TYPE" ;;
 esac
 step "create a $TYPE pool and write 200 MB"
 H "haznedar pool-create '$CREATE'" >/dev/null || fail "pool-create"
-MP=$(pool "d[0]['mountpoint']")
-H "dd if=/dev/urandom of=$MP/blob bs=1M count=200 status=none && sha256sum $MP/blob > /root/blob.sum && sync"
+MP=$(pool "d[0].get('mountpoint', '')")
+if [ "$TYPE" = lvm ]; then
+	# An LVM pool has no file system of its own: the data goes on a thin volume in it.
+	H 'lvcreate -q -V 300M -T data/thinpool -n e2e >/dev/null && dd if=/dev/urandom of=/root/blob bs=1M count=200 status=none && dd if=/root/blob of=/dev/data/e2e bs=1M oflag=direct status=none && sha256sum </root/blob >/root/blob.want && rm /root/blob && sync'
+	data_ok() { H 'head -c 209715200 /dev/data/e2e | sha256sum | cmp -s - /root/blob.want' && pass "data intact ($*)" || fail "data changed ($*)"; }
+else
+	H "dd if=/dev/urandom of=$MP/blob bs=1M count=200 status=none && sha256sum $MP/blob > /root/blob.sum && sync"
+fi
 settle
 [ "$(health)" = online ] && pass "pool online" || fail "pool not online"
 
@@ -93,7 +100,7 @@ if [ "$TYPE" = lvm ]; then
 	A=$(H 'lvs --noheadings -o lv_size --units b --nosuffix data/thinpool')
 	[ "${A// /}" -gt "${B// /}" ] && pass "thin pool grew ($B → $A bytes)" || fail "thin pool did not grow"
 	step "replace a working disk (pvmove)"
-	NEW=$(plug vde 4G)
+	read -r NEW _ <<<"$(plug vde 4G)"
 	H "haznedar pool-disks data '{\"action\":\"replace\",\"member\":\"/dev/vdb\",\"disks\":[\"$NEW\"]}'" >/dev/null || fail "replace"
 	H 'pvs --noheadings -o pv_name,vg_name' | grep -q '/dev/vdb .*data' && fail "vdb still in the volume group" || pass "vdb left the volume group"
 	data_ok "after pvmove"
@@ -111,11 +118,16 @@ else
 
 	step "2. reboot with the disk missing"
 	reboot_vm
+	if [ "$TYPE" = btrfs ]; then
+		# Btrfs does not mount with a disk missing: Haznedar says so, and the admin mounts it degraded.
+		H "haznedar pools" | grep -q "not mounted: mount it degraded" && pass "says the pool needs a degraded mount" || fail "no word of the missing disk"
+		H "haznedar pool-mount-degraded data" >/dev/null || fail "degraded mount refused"
+	fi
 	H "findmnt -n $MP >/dev/null" && pass "pool mounted after reboot" || fail "pool not mounted after reboot ($(health))"
 	data_ok "degraded, after reboot"
 
 	step "3. a new disk replaces the missing one"
-	NEW=$(plug vde 4G)
+	read -r NEW _ <<<"$(plug vde 4G)"
 	MISSING=$(pool "next((m['path'] for m in d[0]['members'] if m['state'] not in ('online','spare')), '')")
 	[ "$TYPE" = mdraid ] && MISSING="" # mdadm has already forgotten a pulled disk
 	H "haznedar pool-disks data '{\"action\":\"replace\",\"member\":\"$MISSING\",\"disks\":[\"$NEW\"]}'" >/dev/null || fail "replace missing ($MISSING)"
@@ -128,11 +140,13 @@ else
 	# The second replace starts as soon as the first copy is done, before the monitor has let
 	# the first old disk go: both replacements must be followed to their end.
 	S1=$(size)
-	NEWS=" "
+	NEWS=" " # kernel names and serials of the larger disks
 	for target in vdf vdg; do
-		OLD=$(pool "[m['path'] for m in d[0]['members'] if m['state']=='online' and m.get('class','data') in ('','data') and ' '+m['path'].split('/')[-1]+' ' not in '$NEWS'][0]")
-		NEW=$(plug "$target" 6G)
-		NEWS="$NEWS$NEW "
+		# A member is new when its path names one of the new disks, by kernel name (/dev/vdf)
+		# or by serial (ZFS lists /dev/disk/by-id/virtio-<serial>-part1).
+		OLD=$(pool "[m['path'] for m in d[0]['members'] if m['state']=='online' and m.get('class','data') in ('','data') and not any(x and (m['path'].split('/')[-1]==x or 'virtio-'+x+'-' in m['path'] or m['path'].endswith('virtio-'+x)) for x in '$NEWS'.split())][0]")
+		read -r NEW SER <<<"$(plug "$target" 6G)"
+		NEWS="$NEWS$NEW $SER "
 		H "haznedar pool-disks data '{\"action\":\"replace\",\"member\":\"$OLD\",\"disks\":[\"$NEW\"]}'" >/dev/null || fail "replace $OLD"
 		pass "replacing $OLD with $NEW"
 		wait_copy
@@ -147,7 +161,7 @@ else
 	data_ok "on the larger disks"
 
 	step "5. one more disk"
-	NEW=$(plug vdh 6G)
+	read -r NEW _ <<<"$(plug vdh 6G)"
 	case $TYPE in
 	mdraid) C="{\"action\":\"add\",\"disks\":[\"$NEW\"]}" ;;
 	zfs) C="{\"action\":\"attach\",\"member\":\"mirror-0\",\"disks\":[\"$NEW\"]}" ;;
@@ -171,7 +185,7 @@ fi
 step "uninstall"
 H 'haznedar uninstall --yes' >/dev/null || fail uninstall
 H 'sh /root/snapshot.sh /root/disks-after.txt; diff /root/disks-before.txt /root/disks-after.txt' && pass "system identical to before" || fail "system differs"
-H "rm -f /root/hz /root/install.sh /root/blob.sum"
+H "rm -f /root/hz /root/install.sh /root/blob.sum /root/blob.want"
 
 step "take the new disks out and restart the VM with its own"
 $L tidy "$VM"

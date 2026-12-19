@@ -3,11 +3,12 @@
 # Left out on purpose: files the system rewrites by itself (mtab, resolv.conf, adjtime,
 # ld.so.cache, *- backups of passwd/group), /etc/.updated (systemd's "/usr changed since last
 # boot" stamp: any package removal touches /usr, its time cannot be put back) and services that
-# start on demand.
+# start on demand. LVM's metadata backups (/etc/lvm/archive, /etc/lvm/backup) are LVM's own
+# record of volume groups, which stay after an uninstall like every pool: they belong to it.
 out=$1
 {
   echo "## packages"; (dpkg-query -W -f='${Package} ${db:Status-Abbrev}\n' 2>/dev/null || rpm -qa --qf '%{NAME}\n' 2>/dev/null || pacman -Qq 2>/dev/null || cat /etc/apk/world) | sort
-  echo "## etc"; find /etc -xdev -type f ! -name mtab ! -name ld.so.cache ! -name adjtime ! -name resolv.conf ! -name '*-' ! -name .pwd.lock ! -name machine-id ! -path /etc/.updated ! -path '/etc/selinux/*/policy/policy.*' -exec sha256sum {} + 2>/dev/null | sort -k2
+  echo "## etc"; find /etc -xdev -type f ! -name mtab ! -name ld.so.cache ! -name adjtime ! -name resolv.conf ! -name '*-' ! -name .pwd.lock ! -name machine-id ! -path /etc/.updated ! -path '/etc/lvm/archive/*' ! -path '/etc/lvm/backup/*' ! -path '/etc/selinux/*/policy/policy.*' -exec sha256sum {} + 2>/dev/null | sort -k2
   echo "## etc-links"; find /etc -xdev -type l -printf '%p -> %l\n' 2>/dev/null | sort
   # Generator output that depends on first-boot state (SELinux autorelabel) is left out.
   echo "## unit-files"; systemctl list-unit-files --no-legend --no-pager 2>/dev/null | awk '{print $1, $2}' | grep -v -E '^(session-|mark-autorelabel-done)' | sort

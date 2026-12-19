@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/onurbaydas/haznedar/internal/app"
 	"github.com/onurbaydas/haznedar/internal/monitor"
@@ -254,6 +255,9 @@ func uninstall(ctx context.Context, a *app.App, stateDir string, yes, fromPackag
 		return fmt.Errorf("all changes were undone, but %s could not be removed: %w", stateDir, err)
 	}
 	_ = os.RemoveAll("/run/haznedar")
+	// Undone files and the removed state are on disk before this returns: a power cut right
+	// after must not bring back a ledger of changes that are gone (found in the lab).
+	syscall.Sync()
 	if self, _ := os.Executable(); self == app.PackagedPath && !fromPackage {
 		fmt.Println("All changes were undone. The program itself came from a package: remove it with")
 		fmt.Println("apt remove haznedar, dnf remove haznedar or zypper remove haznedar.")

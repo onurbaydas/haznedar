@@ -252,8 +252,55 @@ func mdStatus(ctx context.Context, r sysrun.Runner, s *PoolStatus) {
 	s.Detail, _ = sysrun.Run(ctx, r, "mdadm", "--detail", dev)
 }
 
+// parseBtrfsShow reads the devices of "btrfs filesystem show". A disk that is gone is marked
+// MISSING at the end of its line by btrfs-progs 6 ("devid 2 size 0 used 0 path /dev/x
+// MISSING"); older versions add "*** Some devices missing" under the list instead.
+func parseBtrfsShow(out, health string, problems []string) ([]Member, string, []string) {
+	var members []Member
+	missing := false
+	for _, l := range strings.Split(out, "\n") {
+		t := strings.TrimSpace(l)
+		gone := strings.Contains(strings.ToLower(t), "missing")
+		if strings.HasPrefix(t, "devid") {
+			f := strings.Fields(t)
+			path := f[len(f)-1]
+			for i := range f {
+				if f[i] == "path" && i+1 < len(f) {
+					path = f[i+1]
+				}
+			}
+			m := Member{Path: path, State: "online"}
+			if gone {
+				m.State = "missing"
+			}
+			members = append(members, m)
+		}
+		missing = missing || gone
+	}
+	if missing {
+		health = "degraded"
+		problems = append(problems, "a disk is missing")
+	}
+	return members, health, problems
+}
+
 func btrfsStatus(ctx context.Context, r sysrun.Runner, s *PoolStatus) {
 	if s.Mountpoint == "" {
+		return
+	}
+	if _, err := sysrun.Run(ctx, r, "findmnt", "-n", s.Mountpoint); err != nil {
+		// Not mounted: Btrfs refuses to mount with a disk missing unless told to. Say so.
+		if uuid, ok := strings.CutPrefix(s.Device, "UUID="); ok {
+			if out, err := sysrun.Run(ctx, r, "btrfs", "filesystem", "show", "--raw", uuid); err == nil {
+				s.Detail = out
+				var problems []string
+				s.Members, _, problems = parseBtrfsShow(out, s.Health, nil)
+				if len(problems) > 0 {
+					s.Health = "unavailable"
+					s.Problems = append(s.Problems, "a disk is missing, so the pool was not mounted: mount it degraded, then replace the disk")
+				}
+			}
+		}
 		return
 	}
 	out, err := sysrun.Run(ctx, r, "btrfs", "filesystem", "show", "--raw", s.Mountpoint)
@@ -262,17 +309,7 @@ func btrfsStatus(ctx context.Context, r sysrun.Runner, s *PoolStatus) {
 		return
 	}
 	s.Detail = out
-	for _, l := range strings.Split(out, "\n") {
-		t := strings.TrimSpace(l)
-		if strings.HasPrefix(t, "devid") {
-			f := strings.Fields(t)
-			s.Members = append(s.Members, Member{Path: f[len(f)-1], State: "online"})
-		}
-		if strings.Contains(t, "missing") {
-			s.Health = "degraded"
-			s.Problems = append(s.Problems, "a disk is missing")
-		}
-	}
+	s.Members, s.Health, s.Problems = parseBtrfsShow(out, s.Health, s.Problems)
 	if st, err := sysrun.Run(ctx, r, "btrfs", "device", "stats", s.Mountpoint); err == nil {
 		for _, l := range strings.Split(st, "\n") {
 			f := strings.Fields(l)

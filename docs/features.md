@@ -18,9 +18,9 @@ implemented and passed on real VMs ([support](support.md), [progress](../PROGRES
 | NFS | per-client access, squash and user mapping, Kerberos flavours, sync |
 | Snapshots | ZFS and Btrfs; schedules with retention; manual; restore with safety snapshot |
 | Users | share users and groups, SMB passwords |
-| Monitoring | open problems for pools and disks; e-mail, ntfy, Gotify, Slack/Mattermost/Rocket.Chat, Discord and JSON alerts with reminders and resolutions; scheduled SMART self-tests and scrubs (leaving the system's own schedules alone); Prometheus metrics |
+| Monitoring | open problems for pools and disks; e-mail, ntfy, Gotify, Telegram, Matrix, Pushover, Slack/Mattermost/Rocket.Chat, Discord and JSON alerts with reminders and resolutions; scheduled SMART self-tests and scrubs (leaving the system's own schedules alone); Prometheus metrics |
 | Interface | web UI (English, Turkish; light and dark), CLI, REST API with tokens; PAM sign-in, TOTP, CSRF protection |
-| Pool changes | ZFS: hot spares, extending a mirror, detaching a mirror disk; Btrfs: adding a device (balance) and removing one; mdadm: hot spares in and out (removed disks are left blank) |
+| Pool changes | ZFS: hot spares, extending a mirror, detaching a mirror disk; Btrfs: adding a device (balance) and removing one; mdadm: hot spares in and out (removed disks are left blank); a failed or missing disk replaced (mdadm, ZFS, Btrfs), larger disks put in one after the other and the pool grown to use them, a disk added; LVM: a disk added, a working disk moved off (pvmove); a Btrfs pool that lost a disk mounted degraded once, on request |
 | Quotas | per-user and per-group limits per share on ZFS, per pool on XFS |
 | Replication | ZFS send/receive and Btrfs send/receive, full then incremental, retention at the target |
 | Backup | restic (local repository tested), schedules, retention, restore into a new folder of the share |
@@ -40,7 +40,7 @@ Arch and openSUSE Tumbleweed.
 
 | Area | Plan |
 |---|---|
-| Written, not yet run on a VM | mdadm grow and replace, Btrfs replace and profile conversion, LVM disk changes, growing file systems; adopting existing pools; ext4 quotas; replication to another server over SSH; restic and rclone with remote back ends other than S3; iSCSI on LVM thin volumes, CHAP |
+| Written, not yet run on a VM | adopting existing pools; ext4 quotas; replication to another server over SSH; restic and rclone with remote back ends other than S3; iSCSI on LVM thin volumes, CHAP |
 | Directory and UPS on real infrastructure | AD join and LDAP are written and their configuration is checked, but they have not been run against a real domain controller; NUT was not run against a UPS (no hardware in the lab) |
 | Project quotas | ext4/XFS project quotas, so a share on such a pool gets a hard size limit |
 | More languages | German next; the interface takes a language file per language |

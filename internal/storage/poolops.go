@@ -397,6 +397,10 @@ func ChangePlan(p Pool, st PoolStatus, c DiskChange, out *Pool) engine.Plan {
 				return err
 			}
 			record()
+			if c.Action == ChangeReplace {
+				// Followed until the resilver is done; then a larger disk can be used in full.
+				out.Replacing = withReplacing(p.Replacing, member, devs[0])
+			}
 			if c.Action == ChangeRemove {
 				out.Disks = removeDisk(out.Disks, member)
 				removeRole(out.Roles, member)
@@ -714,7 +718,16 @@ func memberState(st PoolStatus, path string) string {
 func btrfsDevID(st PoolStatus, path string) string {
 	for _, l := range strings.Split(st.Detail, "\n") {
 		f := strings.Fields(strings.TrimSpace(l))
-		if len(f) >= 2 && f[0] == "devid" && (f[len(f)-1] == path || (path == "" && strings.Contains(l, "missing"))) {
+		if len(f) < 2 || f[0] != "devid" {
+			continue
+		}
+		gone := strings.Contains(strings.ToLower(l), "missing") // "MISSING" in btrfs-progs 6
+		for i := range f {
+			if f[i] == "path" && i+1 < len(f) && f[i+1] == path && path != "" {
+				return f[1]
+			}
+		}
+		if gone && (path == "" || strings.Contains(l, path)) {
 			return f[1]
 		}
 	}
@@ -824,7 +837,10 @@ func contains(l []string, s string) bool {
 // a larger replacement disk). It does nothing when there is nothing to gain. An encrypted
 // array needs its key file or passphrase to let the encryption layer grow too.
 func GrowFS(ctx context.Context, r sysrun.Runner, p Pool, keyfile, pass string) (bool, error) {
-	if p.Mountpoint == "" || p.Type == TypeZFS || p.Type == TypeLVM {
+	if p.Type == TypeZFS {
+		return growZFS(ctx, r, p.Name)
+	}
+	if p.Mountpoint == "" || p.Type == TypeLVM {
 		return false, nil
 	}
 	run := func(argv ...string) error { _, err := sysrun.Run(ctx, r, argv...); return err }
@@ -903,6 +919,37 @@ func GrowFS(ctx context.Context, r sysrun.Runner, p Pool, keyfile, pass string) 
 	return err == nil && size() > before, err
 }
 
+// growZFS lets a pool use larger disks that replaced smaller ones ("zpool online -e" on each
+// disk; ZFS does not report this space as expandsize on Linux). A disk ZFS partitioned itself
+// must be named whole, or ZFS cannot relabel it; a partition given by the admin is named as is.
+// It reports whether the pool got bigger.
+func growZFS(ctx context.Context, r sysrun.Runner, pool string) (bool, error) {
+	size := func() int64 {
+		v, _ := sysrun.Run(ctx, r, "zpool", "get", "-Hpo", "value", "size", pool)
+		return atoi64(v)
+	}
+	before := size()
+	out, err := sysrun.Run(ctx, r, "zpool", "list", "-HPv", "-o", "name", pool)
+	if err != nil {
+		return false, err
+	}
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.Fields(l)
+		if len(f) == 0 || !strings.HasPrefix(f[0], "/dev/") {
+			continue
+		}
+		if w := wholeDisk(f[0]); w != f[0] {
+			if _, err := sysrun.Run(ctx, r, "zpool", "online", "-e", pool, w); err == nil {
+				continue
+			}
+		}
+		if _, err := sysrun.Run(ctx, r, "zpool", "online", "-e", pool, f[0]); err != nil {
+			return false, err
+		}
+	}
+	return size() > before, nil
+}
+
 // growMDArray lets an array use all of its members once every member has at least 64 MB more
 // than the array uses (each was replaced by a larger disk). Only a healthy array is grown: a
 // failed member that is still listed keeps the old size, and a rebuild must finish first.
@@ -959,4 +1006,23 @@ func growMDArray(ctx context.Context, r sysrun.Runner, md string) error {
 func atoi64(s string) int64 {
 	n, _ := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
 	return n
+}
+
+// MountDegraded mounts a Btrfs pool that lost a disk and so was not mounted at boot. It is
+// done once, by the admin: the mount unit stays as it is, so the next boot after the disk is
+// replaced mounts the pool normally, and a pool never runs degraded without anyone knowing.
+func MountDegraded(ctx context.Context, r sysrun.Runner, p Pool) error {
+	if p.Type != TypeBtrfs || p.Mountpoint == "" {
+		return fmt.Errorf("only a Btrfs pool is mounted degraded: other pools mount with a disk missing")
+	}
+	if _, err := sysrun.Run(ctx, r, "findmnt", "-n", p.Mountpoint); err == nil {
+		return fmt.Errorf("pool %s is mounted already", p.Name)
+	}
+	uuid, ok := strings.CutPrefix(p.Device, "UUID=")
+	if !ok {
+		return fmt.Errorf("pool %s has no file system UUID", p.Name)
+	}
+	_, _ = sysrun.Run(ctx, r, "btrfs", "device", "scan")
+	_, err := sysrun.Run(ctx, r, "mount", "-t", "btrfs", "-o", "defaults,noatime,compress=zstd:1,degraded", "/dev/disk/by-uuid/"+uuid, p.Mountpoint)
+	return err
 }

@@ -151,6 +151,19 @@ func (a *App) GrowPool(ctx context.Context, name, pass string) (bool, error) {
 	return grew, nil
 }
 
+// MountDegraded mounts a Btrfs pool that could not be mounted at boot because a disk is missing.
+func (a *App) MountDegraded(ctx context.Context, name string) error {
+	p, ok := a.Pool(name)
+	if !ok {
+		return userErr("there is no pool %s", name)
+	}
+	if err := storage.MountDegraded(ctx, a.Host.Runner, p); err != nil {
+		return userErr("%v", err)
+	}
+	a.Log.Warn("pool mounted degraded: replace the missing disk", "pool", name)
+	return nil
+}
+
 // tidyPools is the monitor's housekeeping after disk changes: a finished mdraid hot replace
 // lets the old disk go, a finished reshape grows the file system, and every pool's disk list
 // follows what the pool really has (a ZFS resilver detaches the old disk by itself).
@@ -205,6 +218,14 @@ func (a *App) tidyPools(ctx context.Context, live []storage.PoolStatus) {
 					p.Replacing = nil
 				}
 				changed = true
+			}
+		}
+		if p.Type == storage.TypeZFS && len(p.Replacing) > 0 && st.Health == "online" {
+			// The resilver is done (busy pools were skipped above): larger disks are used in full.
+			p.Replacing = nil
+			changed = true
+			if _, err := a.GrowPool(ctx, p.Name, ""); err != nil {
+				a.Log.Warn("pool could not grow", "pool", p.Name, "error", err)
 			}
 		}
 		if p.Type == storage.TypeMD {
