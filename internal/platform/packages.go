@@ -46,6 +46,12 @@ const (
 	PkgMsmtp       Pkg = "msmtp"
 	PkgSemanage    Pkg = "semanage"
 	PkgWinbind     Pkg = "winbind"
+	// PkgDiskTools: util-linux's lsblk, findmnt, wipefs and blkid, where the base system has
+	// only busybox's versions, which lack the options Haznedar uses (Alpine).
+	PkgDiskTools Pkg = "disk-tools"
+	// PkgShadow: useradd, usermod, groupadd and gpasswd, where the base system has only
+	// busybox's adduser and addgroup (Alpine).
+	PkgShadow Pkg = "shadow"
 )
 
 // PkgSpec says how a logical package is installed on a family.
@@ -103,6 +109,12 @@ var pkgTable = map[Pkg]map[Family]PkgSpec{
 		Arch:   {Note: "OpenZFS is not in the Arch repositories (only in the AUR, which Haznedar does not build from)"},
 		SUSE:   {Note: "OpenZFS is only in the filesystems community repository, without signed kernel modules"},
 		Alpine: {Names: []string{"zfs", "zfs-lts"}},
+	},
+	PkgDiskTools: {
+		Alpine: {Names: []string{"lsblk", "findmnt", "wipefs", "blkid"}},
+	},
+	PkgShadow: {
+		Alpine: {Names: []string{"shadow"}},
 	},
 	PkgTarget: {
 		Debian: {Names: []string{"targetcli-fb"}}, RHEL: {Names: []string{"targetcli"}}, Fedora: {Names: []string{"targetcli"}},
@@ -209,6 +221,17 @@ func SpecFor(p Pkg, os OSRelease) (PkgSpec, bool) {
 		// Leap 16's targetcli imports curses (through configshell) without depending on it:
 		// "Module 'curses' is not installed" (found on Leap 16.0, 2026-12-19).
 		s.Names = append(append([]string(nil), s.Names...), "python3-curses")
+	}
+	return s, ok
+}
+
+// SpecFor is the package-level SpecFor for this host, with what depends on the running kernel: Alpine packages
+// its ZFS module per kernel flavor (zfs-virt, zfs-lts), so the one for this kernel is needed.
+func (h *Host) SpecFor(p Pkg) (PkgSpec, bool) {
+	s, ok := SpecFor(p, h.OS)
+	if ok && p == PkgZFS && h.OS.Family == Alpine {
+		flavor := h.Kernel[strings.LastIndex(h.Kernel, "-")+1:]
+		s.Names = []string{"zfs", "zfs-" + flavor}
 	}
 	return s, ok
 }

@@ -181,6 +181,7 @@ func s3Plan(env Env, s any) engine.Plan {
 	x := s.(*S3)
 	sh, _ := shareByName(env, x.Share)
 	p := newPlan("Set up S3 object storage", Owner("s3"))
+	p.add("Check the service manager", "the gateway runs as a systemd service", requireSystemd("S3"))
 	var bin []byte
 	p.add("Download the Versity Gateway "+versityVersion, "from its GitHub release, checked against the pinned SHA-256", func(ctx context.Context, tx *engine.Tx) error {
 		if b, err := os.ReadFile(tx.Path(VersityBin)); err == nil {
@@ -201,6 +202,9 @@ func s3Plan(env Env, s any) engine.Plan {
 		shell := "/usr/sbin/nologin"
 		if _, err := os.Stat(tx.Path(shell)); err != nil {
 			shell = "/sbin/nologin"
+		}
+		if err := tx.NeedBaseTool(ctx, platform.PkgShadow); err != nil {
+			return err
 		}
 		return tx.ExecUndoMany(ctx, "create user "+S3User, []string{"useradd", "--system", "--no-create-home", "--home-dir", "/nonexistent", "--shell", shell, "--user-group", S3User},
 			[][]string{{"sh", "-c", "id -u " + S3User + " >/dev/null 2>&1 || exit 0; exec userdel " + S3User}, {"sh", "-c", "getent group " + S3User + " >/dev/null && groupdel " + S3User + " || true"}}, false)

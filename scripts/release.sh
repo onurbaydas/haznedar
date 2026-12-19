@@ -2,6 +2,7 @@
 # Builds the release binaries in dist/:
 #   haznedar-linux-<arch>   PAM-enabled, linked against glibc 2.28 (AlmaLinux 8), so it runs on
 #                           every glibc distribution from RHEL 8 / Debian 10 on
+#   haznedar-linux-<arch>-musl  for Alpine Linux (musl, no PAM): checks /etc/shadow
 #   SHA256SUMS
 # Needs podman (or docker) and Node.js for the web interface. The host's Go toolchain is
 # mounted into the build container, so the Go version is the one in go.mod on the host.
@@ -33,6 +34,16 @@ for arch in $ARCHES; do
 			CGO_ENABLED=1 CGO_CFLAGS=-D_GNU_SOURCE /usr/local/go/bin/go build -trimpath -tags pam,netgo \
 				-ldflags '-s -w -X github.com/onurbaydas/haznedar/internal/app.Version=$VERSION' \
 				-o dist/haznedar-linux-$arch ./cmd/haznedar"
+	# Alpine Linux and other musl systems: linked against musl, checks passwords against
+	# /etc/shadow with musl's crypt(3), as Alpine's own login does (Alpine does not use PAM).
+	"$ENGINE" run --rm --platform "$plat" --security-opt label=disable \
+		-v "$PWD:/src" -v "$GOROOT:/usr/local/go:ro" -v "$GOMODCACHE:/gomod" \
+		-e GOMODCACHE=/gomod -e GOCACHE=/tmp/gocache -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
+		-w /src docker.io/library/alpine:3.25 sh -euc "
+			apk add -q --no-progress gcc musl-dev >/dev/null
+			CGO_ENABLED=1 /usr/local/go/bin/go build -trimpath -tags shadow,netgo \
+				-ldflags '-s -w -X github.com/onurbaydas/haznedar/internal/app.Version=$VERSION' \
+				-o dist/haznedar-linux-$arch-musl ./cmd/haznedar"
 done
 cp scripts/install.sh dist/install.sh
 (cd dist && sha256sum haznedar-linux-* install.sh > SHA256SUMS)

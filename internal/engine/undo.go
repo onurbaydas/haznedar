@@ -259,12 +259,12 @@ func (e *Engine) undoPkg(ctx context.Context, d pkgData) error {
 	// account a running process still uses; it then stays.
 	for i := len(d.Users) - 1; i >= 0; i-- {
 		if accountNames(e.path("/etc/passwd"))[d.Users[i]] {
-			_, _ = sysrun.Run(ctx, e.Host.Runner, "userdel", d.Users[i])
+			e.deleteAccount(ctx, "userdel", "deluser", d.Users[i])
 		}
 	}
 	for i := len(d.Groups) - 1; i >= 0; i-- {
 		if accountNames(e.path("/etc/group"))[d.Groups[i]] {
-			_, _ = sysrun.Run(ctx, e.Host.Runner, "groupdel", d.Groups[i])
+			e.deleteAccount(ctx, "groupdel", "delgroup", d.Groups[i])
 		}
 	}
 	return nil
@@ -281,4 +281,14 @@ func retryCanceled(f func() error) error {
 		time.Sleep(time.Second)
 	}
 	return err
+}
+
+// deleteAccount removes an account with shadow's tool, or busybox's where shadow is not
+// installed (Alpine's package scripts create their accounts with busybox's adduser).
+func (e *Engine) deleteAccount(ctx context.Context, shadowTool, busyboxTool, name string) {
+	tool := shadowTool
+	if !e.Host.Runner.LookPath(shadowTool) && e.Host.Runner.LookPath(busyboxTool) {
+		tool = busyboxTool
+	}
+	_, _ = sysrun.Run(ctx, e.Host.Runner, tool, name)
 }

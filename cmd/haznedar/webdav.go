@@ -18,8 +18,8 @@ func serveWebDAV(ctx context.Context, stateDir string) error {
 	if os.Geteuid() != 0 {
 		return errors.New("the WebDAV service runs as root: it acts as each signed-in user")
 	}
-	if !auth.PAMAvailable {
-		return errors.New("this binary was built without PAM; WebDAV needs it to check passwords")
+	if !auth.SystemAvailable {
+		return errors.New("this binary was built without PAM or /etc/shadow support; WebDAV needs one to check passwords")
 	}
 	cfg, err := webdav.LoadConfig(stateDir)
 	if err != nil {
@@ -30,7 +30,7 @@ func serveWebDAV(ctx context.Context, stateDir string) error {
 		return err
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	s := &webdav.Server{Config: cfg, Auth: auth.PAM{}, Log: log}
+	s := &webdav.Server{Config: cfg, Auth: auth.System(), Log: log}
 	srv := &http.Server{Addr: cfg.Listen, Handler: s, ReadHeaderTimeout: 20 * time.Second, IdleTimeout: 5 * time.Minute,
 		TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
 		ErrorLog:  slog.NewLogLogger(log.Handler(), slog.LevelWarn)}

@@ -162,7 +162,7 @@ func (a *App) RemovePool(ctx context.Context, name string, destroy bool, confirm
 				if p.Type == storage.TypeZFS || p.Mountpoint == "" {
 					return nil // zpool destroy unmounts its file systems itself
 				}
-				return tx.Host().Services.Stop(ctx, storage.UnitName(p.Mountpoint, "mount"))
+				return tx.Host().Services.Stop(ctx, storage.MountService(tx.Host(), p))
 			}},
 			engine.Step{Title: "Destroy the pool and its data", Detail: destroyDetail(p),
 				Do: func(ctx context.Context, tx *engine.Tx) error { return destroyPool(ctx, tx.Host().Runner, p) }})

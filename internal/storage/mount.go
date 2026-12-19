@@ -3,6 +3,8 @@ package storage
 import (
 	"fmt"
 	"strings"
+
+	"github.com/onurbaydas/haznedar/internal/platform"
 )
 
 // UnitName is systemd's unit name for a mount point (what `systemd-escape --path --suffix=mount`
@@ -53,3 +55,61 @@ Options=%s,nofail
 WantedBy=multi-user.target
 `, title, req, what, where, fstype, options)
 }
+
+// OpenRCMountName is the OpenRC service that mounts pool name (OpenRC has no mount units).
+func OpenRCMountName(pool string) string { return "haznedar-pool-" + pool }
+
+// MountService is the service that mounts p: its systemd mount unit, or its OpenRC script.
+func MountService(h *platform.Host, p Pool) string {
+	if h.Init == "openrc" {
+		return OpenRCMountName(p.Name)
+	}
+	return UnitName(p.Mountpoint, "mount")
+}
+
+// OpenRCMountScript returns an OpenRC service that mounts a pool, Haznedar's counterpart of
+// its systemd mount unit where systemd is not used (Alpine): what is a /dev path or UUID=….
+// prepare runs first and makes the device appear (assemble the RAID array, scan for Btrfs
+// devices, activate the volume group): udev does that on systemd systems, mdev does not, and
+// the system's own services for it (mdadm-raid …) would stop every array when taken away
+// again. A missing device fails only this service, so the boot goes on (like nofail); the pool
+// then shows as unavailable.
+func OpenRCMountScript(title, what, where, fstype, options string, prepare []string) string {
+	if options == "" {
+		options = "defaults"
+	}
+	dev := shQuote(what)
+	if uuid, ok := strings.CutPrefix(what, "UUID="); ok {
+		dev = `"$(blkid -U ` + shQuote(uuid) + `)"`
+	}
+	prep := ""
+	for _, c := range prepare {
+		prep += "\t" + c + " >/dev/null 2>&1\n"
+	}
+	return fmt.Sprintf(`#!/sbin/openrc-run
+# Written by Haznedar; removed when the pool is removed or Haznedar is uninstalled.
+description=%s
+
+depend() {
+	need localmount
+	after modules
+	before samba nfs haznedar
+}
+
+start() {
+	ebegin %s
+%s	dev=%s
+	[ -n "$dev" ] && mount -t %s -o %s "$dev" %s
+	eend $?
+}
+
+stop() {
+	ebegin %s
+	umount %s
+	eend $?
+}
+`, shQuote(title), shQuote("Mounting "+title), prep, dev, shQuote(fstype), shQuote(options), shQuote(where),
+		shQuote("Unmounting "+title), shQuote(where))
+}
+
+func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

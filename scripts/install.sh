@@ -51,8 +51,11 @@ if [ -x /usr/bin/haznedar ] && { dpkg -S /usr/bin/haznedar >/dev/null 2>&1 || rp
 	die "Haznedar is installed from a .deb or .rpm package here; update it with apt, dnf or zypper"
 fi
 
-if ! ldd --version 2>&1 | grep -qiE 'glibc|gnu libc'; then
-	die "this system does not use the GNU C library (musl?). See docs/support.md for what is supported."
+# glibc systems get the PAM build; musl systems (Alpine) the build that checks /etc/shadow.
+LIBC=
+if ldd --version 2>&1 | grep -qiE 'glibc|gnu libc'; then :
+elif ldd --version 2>&1 | grep -qi musl || [ -e /lib/ld-musl-x86_64.so.1 ] || [ -e /lib/ld-musl-aarch64.so.1 ]; then LIBC=-musl
+else die "this system uses neither the GNU C library nor musl. See docs/support.md for what is supported."
 fi
 
 TMP=$(mktemp -d)
@@ -73,10 +76,10 @@ else
 		else die "neither curl nor wget is installed"
 		fi
 	}
-	say "Downloading Haznedar ($VERSION, $ARCH) …"
-	fetch "$BASE/haznedar-linux-$ARCH" "$TMP/haznedar" || die "download failed: $BASE/haznedar-linux-$ARCH"
+	say "Downloading Haznedar ($VERSION, $ARCH$LIBC) …"
+	fetch "$BASE/haznedar-linux-$ARCH$LIBC" "$TMP/haznedar" || die "download failed: $BASE/haznedar-linux-$ARCH$LIBC"
 	fetch "$BASE/SHA256SUMS" "$TMP/SHA256SUMS" || die "download failed: $BASE/SHA256SUMS"
-	want=$(grep " haznedar-linux-$ARCH\$" "$TMP/SHA256SUMS" | cut -d' ' -f1)
+	want=$(grep " haznedar-linux-$ARCH$LIBC\$" "$TMP/SHA256SUMS" | cut -d' ' -f1)
 	got=$(sha256sum "$TMP/haznedar" | cut -d' ' -f1)
 	[ -n "$want" ] && [ "$want" = "$got" ] || die "the download does not match its SHA-256 sum; nothing was installed"
 	say "  ✓ checksum verified"

@@ -396,7 +396,7 @@ func (t *Tx) NeedPackages(ctx context.Context, pkgs ...platform.Pkg) error {
 		return fmt.Errorf("this system has no supported package manager (%s)", h.OS.Pretty)
 	}
 	for _, p := range pkgs {
-		spec, ok := platform.SpecFor(p, h.OS)
+		spec, ok := h.SpecFor(p)
 		if !ok {
 			msg := fmt.Sprintf("%s is not available on %s", p, h.OS.Pretty)
 			if spec.Note != "" {
@@ -415,6 +415,16 @@ func (t *Tx) NeedPackages(ctx context.Context, pkgs ...platform.Pkg) error {
 		}
 	}
 	return nil
+}
+
+// NeedBaseTool installs a tool most systems have in their base system (useradd, util-linux's
+// lsblk) where this one does not and packages it (Alpine: busybox has smaller versions).
+// Elsewhere it does nothing.
+func (t *Tx) NeedBaseTool(ctx context.Context, p platform.Pkg) error {
+	if _, ok := t.e.Host.SpecFor(p); !ok || t.e.Host.Pkgs == nil {
+		return nil
+	}
+	return t.NeedPackages(ctx, p)
 }
 
 // NeedPackageNames installs packages whose names are only known on this host (the headers of

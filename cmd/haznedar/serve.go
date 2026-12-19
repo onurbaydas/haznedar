@@ -29,7 +29,7 @@ func serve(ctx context.Context, stateDir string, args []string) error {
 	fl := flag.NewFlagSet("serve", flag.ContinueOnError)
 	listen := fl.String("listen", "0.0.0.0:8421", "address for the web interface and API")
 	tlsMode := fl.String("tls", "on", "on (self-signed certificate created on first start, replaceable), off (only behind a TLS proxy)")
-	authMode := fl.String("auth", "pam", "pam, or none (development only; refused unless listening on localhost)")
+	authMode := fl.String("auth", "pam", "pam: the system's accounts (through PAM, or /etc/shadow in the musl build); none: development only, refused unless listening on localhost")
 	debug := fl.Bool("debug", false, "log every command run on the host")
 	if err := fl.Parse(args); err != nil {
 		return err
@@ -51,11 +51,11 @@ func serve(ctx context.Context, stateDir string, args []string) error {
 	if err != nil {
 		return err
 	}
-	var authn auth.Authenticator = auth.PAM{}
+	authn := auth.System()
 	switch *authMode {
-	case "pam":
-		if !auth.PAMAvailable {
-			return errors.New("this binary was built without PAM; use a release build")
+	case "pam", "system":
+		if !auth.SystemAvailable {
+			return errors.New("this binary was built without PAM or /etc/shadow support; use a release build")
 		}
 	case "none":
 		host, _, _ := net.SplitHostPort(*listen)

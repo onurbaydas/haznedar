@@ -402,6 +402,9 @@ func sftpShell(ctx context.Context, tx *engine.Tx, users []string) error {
 	for _, u := range blocked {
 		// The undo puts the old shell back, unless the account is gone by then.
 		undo := []string{"sh", "-c", `id -u "$1" >/dev/null 2>&1 || exit 0; usermod -s "$2" "$1"`, "sh", u[0], u[1]}
+		if err := tx.NeedBaseTool(ctx, platform.PkgShadow); err != nil {
+			return err
+		}
 		if err := tx.Exec(ctx, "SFTP shell for "+u[0], []string{"usermod", "-s", SFTPShell, u[0]}, undo, false); err != nil {
 			return err
 		}

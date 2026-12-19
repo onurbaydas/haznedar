@@ -181,6 +181,10 @@ func EnableQuotaPlan(h *platform.Host, p Pool, out *Pool) engine.Plan {
 		})
 	}
 	add("Install the quota tools", "quota (setquota, repquota)", func(ctx context.Context, tx *engine.Tx) error {
+		if tx.Host().Init == "openrc" {
+			// The quota options live in the pool's systemd mount unit.
+			return fmt.Errorf("quotas on ext4 and XFS pools are not available with OpenRC yet")
+		}
 		return tx.NeedPackages(ctx, platform.PkgQuota)
 	})
 	add("Unmount the pool for a moment", "systemctl stop "+unit+" (shares on it pause)", func(ctx context.Context, tx *engine.Tx) error {

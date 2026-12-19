@@ -32,6 +32,10 @@ func CreatePoolPlan(h *platform.Host, req PoolRequest, out *Pool) engine.Plan {
 	}
 
 	add("Install the storage tools", "packages for "+req.Type, func(ctx context.Context, tx *engine.Tx) error {
+		if req.Encrypt && h.Init == "openrc" {
+			// Pools unlocked at boot use systemd-cryptsetup; OpenRC's dmcrypt is not wired up.
+			return fmt.Errorf("encrypted pools are not available with OpenRC yet")
+		}
 		if req.Type == TypeZFS {
 			// The ZFS packages and zpool create write these on first use.
 			for _, f := range []string{"/etc/hostid", "/etc/zfs/zpool.cache"} {
@@ -52,7 +56,23 @@ func CreatePoolPlan(h *platform.Host, req PoolRequest, out *Pool) engine.Plan {
 		if req.Encrypt && req.Type != TypeZFS {
 			pk = append(pk, platform.PkgCryptsetup)
 		}
-		return tx.NeedPackages(ctx, pk...)
+		if err := tx.NeedPackages(ctx, pk...); err != nil {
+			return err
+		}
+		if req.Type == TypeZFS && h.Init == "openrc" {
+			// systemd systems get zfs-import and zfs-mount enabled by the package; OpenRC
+			// (Alpine) does not, and pools are then not imported after a restart. They go with
+			// the ZFS packages when no pool needs them any more.
+			zt := tx.As("shared:pkg:" + string(platform.PkgZFS))
+			for _, svc := range []string{"zfs-import", "zfs-mount"} {
+				if st, err := h.Services.State(ctx, svc); err == nil && st.Exists && !st.Enabled {
+					if err := zt.EnableService(ctx, svc, true); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
 	})
 	add("Check that the kernel supports it", "modprobe "+strings.Join(kernelModules(req), " "), func(ctx context.Context, tx *engine.Tx) error {
 		for _, m := range kernelModules(req) {
@@ -409,7 +429,10 @@ func mdCreate(ctx context.Context, tx *engine.Tx, req PoolRequest, disks []Disk,
 	}
 	out.Array = "/dev/md/" + req.Name
 	if u := exportValue(exp, "MD_UUID"); u != "" {
-		out.Array = "/dev/disk/by-id/md-uuid-" + u
+		// udev makes this link; without udev (Alpine's mdev) only mdadm's /dev/md/<name> is there.
+		if _, err := os.Stat(tx.Path("/dev/disk/by-id/md-uuid-" + u)); err == nil {
+			out.Array = "/dev/disk/by-id/md-uuid-" + u
+		}
 	}
 	out.Device = out.Array
 	return nil
@@ -587,6 +610,9 @@ func lvmCreate(ctx context.Context, tx *engine.Tx, req PoolRequest, disks []Disk
 }
 
 func mountPool(ctx context.Context, tx *engine.Tx, out *Pool) error {
+	if tx.Host().Init == "openrc" {
+		return mountPoolOpenRC(ctx, tx, out)
+	}
 	what := out.Device
 	if strings.HasPrefix(what, "UUID=") {
 		what = "/dev/disk/by-uuid/" + strings.TrimPrefix(what, "UUID=")
@@ -615,6 +641,49 @@ func mountPool(ctx context.Context, tx *engine.Tx, out *Pool) error {
 		return err
 	}
 	return tx.EnableUnit(ctx, unit)
+}
+
+// mountPoolOpenRC mounts a pool where OpenRC runs the system (Alpine), with an init script
+// of its own that also brings the pool's device up at boot (see OpenRCMountScript).
+func mountPoolOpenRC(ctx context.Context, tx *engine.Tx, out *Pool) error {
+	what := out.Device
+	if !strings.HasPrefix(what, "UUID=") && !strings.HasPrefix(what, "/dev/mapper/") {
+		if uuid, err := tx.Run(ctx, "blkid", "-s", "UUID", "-o", "value", what); err == nil && strings.TrimSpace(uuid) != "" {
+			what = "UUID=" + strings.TrimSpace(uuid)
+		}
+	}
+	var prepare []string
+	switch {
+	case out.Type == TypeMD:
+		exp, err := tx.Run(ctx, "mdadm", "--detail", "--export", out.Device)
+		if err != nil {
+			return err
+		}
+		u := exportValue(exp, "MD_UUID")
+		if u == "" {
+			return fmt.Errorf("mdadm reports no UUID for %s", out.Device)
+		}
+		// Already assembled (the array was just made): mdadm says so and changes nothing.
+		prepare = append(prepare, "mdadm --assemble --scan --uuid="+u)
+	case out.Type == TypeLVM:
+		prepare = append(prepare, "vgchange -ay "+shQuote(out.Name))
+	case out.FS == "btrfs":
+		// The scan needs /dev/btrfs-control, which comes with the module.
+		prepare = append(prepare, "modprobe btrfs", "btrfs device scan")
+	}
+	opts := "defaults,noatime"
+	if out.FS == "btrfs" {
+		opts = "defaults,noatime,compress=zstd:1"
+	}
+	if err := tx.Mkdir(out.Mountpoint, 0o755); err != nil {
+		return err
+	}
+	svc := OpenRCMountName(out.Name)
+	script := OpenRCMountScript("Haznedar pool "+out.Name, what, out.Mountpoint, out.FS, opts, prepare)
+	if err := tx.WriteFile("/etc/init.d/"+svc, []byte(script), engine.FileOpts{Mode: 0o755}); err != nil {
+		return err
+	}
+	return tx.EnableService(ctx, svc, true)
 }
 
 // escapeInstance escapes a string for use as a systemd unit instance name.

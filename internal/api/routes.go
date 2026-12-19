@@ -198,7 +198,7 @@ func (s *Server) totpOff(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) authSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, map[string]any{"adminGroups": s.Auth.AdminGroups(), "pam": auth.PAMAvailable})
+	writeJSON(w, 200, map[string]any{"adminGroups": s.Auth.AdminGroups(), "pam": auth.SystemAvailable})
 }
 
 func (s *Server) setAuthSettings(w http.ResponseWriter, r *http.Request) {

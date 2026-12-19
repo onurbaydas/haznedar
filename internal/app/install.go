@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"github.com/onurbaydas/haznedar/internal/auth"
 	"os"
 	"strings"
 
@@ -55,11 +56,22 @@ func (a *App) InstallPlan(binary []byte) engine.Plan {
 			return tx.WriteFile(BinaryPath, binary, engine.FileOpts{Mode: 0o755})
 		})
 	}
-	add("Let this system's accounts sign in", "/etc/pam.d/haznedar, using the system's own password rules", func(ctx context.Context, tx *engine.Tx) error {
-		return tx.WriteFile("/etc/pam.d/haznedar", []byte(pamConfig(tx.Path)), engine.FileOpts{})
-	})
+	if _, ok := platform.SpecFor(platform.PkgDiskTools, h.OS); ok && h.Pkgs != nil {
+		add("Install the disk tools", "util-linux's lsblk, findmnt, wipefs and blkid (busybox's lack options Haznedar needs)", func(ctx context.Context, tx *engine.Tx) error {
+			return tx.NeedPackages(ctx, platform.PkgDiskTools)
+		})
+	}
+	if auth.PAMAvailable {
+		add("Let this system's accounts sign in", "/etc/pam.d/haznedar, using the system's own password rules", func(ctx context.Context, tx *engine.Tx) error {
+			return tx.WriteFile("/etc/pam.d/haznedar", []byte(pamConfig(tx.Path)), engine.FileOpts{})
+		})
+	}
 	if h.Init == "openrc" {
 		add("Register the service", "/etc/init.d/haznedar, added to the default runlevel", func(ctx context.Context, tx *engine.Tx) error {
+			// OpenRC writes the service's output there; it goes with the service.
+			if err := tx.WillCreate("/var/log/haznedar.log"); err != nil {
+				return err
+			}
 			if err := tx.WriteFile("/etc/init.d/haznedar", []byte(openrcScript(program)), engine.FileOpts{Mode: 0o755}); err != nil {
 				return err
 			}

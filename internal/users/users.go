@@ -177,6 +177,9 @@ func CreatePlan(req Request) engine.Plan {
 			if Exists(req.Name) {
 				return fmt.Errorf("a user named %s already exists", req.Name)
 			}
+			if err := tx.NeedBaseTool(ctx, platform.PkgShadow); err != nil {
+				return err
+			}
 			argv := []string{"useradd", "-M", "-s", nologin(tx.Host().Runner)}
 			if req.FullName != "" {
 				argv = append(argv, "-c", strings.ReplaceAll(req.FullName, ":", " "))
@@ -232,6 +235,9 @@ func GroupsPlan(name string, groups []string) engine.Plan {
 	return engine.Plan{Title: "Change groups of " + name, Owner: Owner(name), Steps: []engine.Step{{
 		Title: "Set group membership", Detail: "usermod -G",
 		Do: func(ctx context.Context, tx *engine.Tx) error {
+			if err := tx.NeedBaseTool(ctx, platform.PkgShadow); err != nil {
+				return err
+			}
 			_, err := tx.Run(ctx, "usermod", "-G", strings.Join(groups, ","), name)
 			return err
 		},
@@ -245,6 +251,9 @@ func CreateGroupPlan(name string, members []string) engine.Plan {
 		Do: func(ctx context.Context, tx *engine.Tx) error {
 			if GroupExists(name) {
 				return fmt.Errorf("a group named %s already exists", name)
+			}
+			if err := tx.NeedBaseTool(ctx, platform.PkgShadow); err != nil {
+				return err
 			}
 			if err := tx.Exec(ctx, "create group "+name, []string{"groupadd", name}, []string{"groupdel", name}, false); err != nil {
 				return err
@@ -263,6 +272,9 @@ func MembersPlan(name string, members []string) engine.Plan {
 	return engine.Plan{Title: "Change members of " + name, Owner: GroupOwner(name), Steps: []engine.Step{{
 		Title: "Set the members", Detail: "gpasswd -M",
 		Do: func(ctx context.Context, tx *engine.Tx) error {
+			if err := tx.NeedBaseTool(ctx, platform.PkgShadow); err != nil {
+				return err
+			}
 			_, err := tx.Run(ctx, "gpasswd", "-M", strings.Join(members, ","), name)
 			return err
 		},
