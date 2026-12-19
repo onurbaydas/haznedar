@@ -300,12 +300,29 @@ type Session struct {
 
 // Sessions lists who is connected to a target (from targetcli's sessions view).
 func Sessions(ctx context.Context, r sysrun.Runner, stateDir, iqn string) []Session {
-	out, err := sysrun.Run(ctx, r, tcli(stateDir, "sessions", "detail")...)
-	if err != nil {
-		return nil
+	var ss []Session
+	if out, err := sysrun.Run(ctx, r, tcli(stateDir, "sessions", "detail")...); err == nil {
+		ss = parseSessions(out, iqn)
 	}
-	return parseSessions(out, iqn)
+	// A volume open to any initiator with the CHAP secret has no ACLs (generate_node_acls), and
+	// targetcli lists no sessions for it; the kernel names them in dynamic_sessions.
+	if !strings.ContainsAny(iqn, "/\x00") && !strings.Contains(iqn, "..") {
+		b, _ := os.ReadFile(configfs + "/iscsi/" + iqn + "/tpgt_1/dynamic_sessions")
+		for _, n := range strings.FieldsFunc(string(b), func(c rune) bool { return c == '\n' || c == 0 || c == ' ' }) {
+			known := false
+			for _, s := range ss {
+				known = known || s.Initiator == n
+			}
+			if !known {
+				ss = append(ss, Session{Initiator: n})
+			}
+		}
+	}
+	return ss
 }
+
+// configfs is where the kernel's iSCSI target shows its state.
+var configfs = "/sys/kernel/config/target"
 
 // parseSessions reads `targetcli sessions detail`. A session does not name its target, only
 // the backstores it maps ("mapped-lun: 0 backstore: block/vol1 mode: rw"); Haznedar names the
