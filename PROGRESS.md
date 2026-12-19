@@ -12,18 +12,18 @@ real (virtual) machine; the test that proves it is named next to it.
 | Transaction engine (ledger, rollback, crash recovery, reference-counted shared resources, uninstall) | done | `go test ./internal/engine` |
 | Platform layer (os-release, apt/dnf/zypper/pacman/apk, systemd/OpenRC, firewalld/ufw) | written, unit tested | `go test ./internal/platform`; VM matrix below |
 | Disks (lsblk inventory, safety classification), SMART | done | unit tests on real lsblk output; VM |
-| Pools: mdadm RAID, ZFS, Btrfs, LVM thin, single disk, LUKS2 encryption | written; mdadm tested on Debian 13 | `dev/lab/e2e-basic.sh` |
+| Pools: mdadm RAID, ZFS, Btrfs, LVM thin, single disk, LUKS2 encryption | done; disk failures and replacements on all four RAID kinds; single disk fixed 2026-12-19 (it had never worked) | `dev/lab/e2e-basic.sh`, `dev/lab/e2e-disks.sh` |
 | Users and groups (system account + Samba password) | done | e2e |
 | Shares: SMB (ACLs, recycle bin, Time Machine, previous versions), NFS (squash/mapping) | done | e2e: SMB from host, NFS from a client VM |
 | Lab: throwaway VMs from cloud images, clean-uninstall snapshot diff | done | `dev/lab/lab.sh`, `dev/lab/snapshot.sh` |
 | Web API, daemon (TLS, PAM, CSRF, TOTP, tokens, root-only socket for the CLI) | done | `go test ./internal/api`; e2e-install on 9 systems |
-| Web interface (Svelte 5; overview, storage + pool wizard, shares, snapshots, users, activity, settings; EN/TR; light/dark) | done | svelte-check; reviewed in headless Chrome (`dev/shots/shoot.mjs`), screenshots in `docs/assets/screenshots/` |
+| Web interface (Svelte 5; overview, storage + pool wizard, shares, snapshots, users, activity, settings; English and Turkish, five machine-assisted translations; light/dark) | done | svelte-check; reviewed in headless Chrome (`dev/shots/shoot.mjs`), screenshots in `docs/assets/screenshots/` |
 | Snapshots (ZFS, Btrfs): manual, hourly/daily/weekly/monthly schedules with retention, restore with a safety snapshot, Windows "Previous Versions" | done | `go test ./internal/snapshots`; `dev/lab/e2e-snapshots.sh` |
 | Monitoring: open problems, e-mail/ntfy/Gotify/Telegram/Matrix/Pushover/Slack/Discord/JSON alerts with reminders and resolutions, scheduled SMART self-tests and scrubs (system schedules detected), Prometheus metrics | done | `go test ./internal/monitor`; `dev/lab/e2e-monitor.sh` |
 | Brand: logo, colours (smoke + green, WCAG AA contrast checked) | done | `docs/brand/` |
 | Documentation (install, usage, support matrix, architecture, features, security policy, contributing) | done | `docs/` |
 | Pool disk changes, adopt, quotas, replication, backup, cloud sync, WebDAV, SFTP, FTP/FTPS, S3, iSCSI, discovery, DLNA, settings export/import, audit log; web pages for all of them | done on Ubuntu 24.04 and 26.04, Rocky 10 (ZFS), Debian 12 and 13, Fedora 44, openSUSE Tumbleweed, Arch (Btrfs), AlmaLinux 9 (mdadm + XFS); what is not yet run on a VM is listed in `docs/features.md` | `dev/lab/e2e-features.sh <vm> zfs|btrfs|mdraid` |
-| Directory services (AD, LDAP), UPS (NUT) | written; not run against a domain controller or a UPS | — |
+| Directory services (AD, LDAP), UPS (NUT) | AD and LDAP done against a Samba AD DC and OpenLDAP made in the lab; UPS done with NUT's dummy-ups driver (not yet with a real UPS) | `dev/lab/e2e-directory.sh ad|ldap`, `dev/lab/e2e-ups.sh` |
 | Online demo (web UI with a pretend API, data captured from a lab VM and made anonymous), GitHub Pages, CodeQL, Scorecard, Prometheus alert rules (`contrib/`) | done | `npm run build:demo`, headless Chrome; `promtool check rules` in CI |
 | One-command install (`install.sh` → `haznedar install`, recorded in the ledger), release builds (glibc 2.28) | done; v0.1.0 published | e2e-install; real `curl … | sh` from GitHub on Debian 12 |
 | .deb and .rpm packages (program owned by the package, the rest by the ledger; removal refuses when it would need the package manager), signed apt/rpm repository on GitHub Pages | done; attached to releases from v0.3.0; repository built by `.github/workflows/repo.yml` | `scripts/packages.sh`; install, upgrade, removal and snapshot diff on Ubuntu 24.04, Debian 12, AlmaLinux 9, openSUSE Tumbleweed |
@@ -66,6 +66,15 @@ real (virtual) machine; the test that proves it is named next to it.
 | 2026-12-19 | Ubuntu 24.04, after the code-scanning fixes | install with the health check pinned to the state directory's certificate; sign-in sets `hz_session` with HttpOnly, Secure, SameSite=Strict; uninstall | works; identical |
 | 2026-12-19 | Debian 12 (mdraid ext4), Ubuntu 24.04 (ZFS mirror), Debian 12 (Btrfs RAID 1), Debian 12 (LVM) | `dev/lab/e2e-disks.sh`: a disk pulled out of the running VM, a reboot with it missing, a new disk in its place, both disks replaced by larger ones one after the other and the pool grown, a third disk, a reboot; LVM: a disk added, a working disk replaced (pvmove), a reboot | all pass, data checksums intact at every step; identical after uninstall (LVM's own metadata backups of the kept volume group excepted) |
 | 2026-12-19 | Arch (Btrfs raid1) | e2e-features btrfs with SFTP: the SFTP-only shell in /etc/shells, an upload as alice, no shell, root not affected (DLNA left out: the package database was out of date, D10) | all pass, identical |
+| 2026-12-19 | Ubuntu 24.04 | `dev/lab/e2e-adopt.sh`: a ZFS pool, an mdadm RAID 1 with ext4 and a Btrfs on a hot-plugged disk, all made by the admin, adopted; ext4 quotas refused on the virtual kernel (no quota_v2), then on after the admin installed linux-modules-extra; a 50 MB limit enforced; a reboot | all pass, identical after uninstall (the admin's own package install excepted) |
+| 2026-12-19 | Debian 12 (LVM thin) | `dev/lab/e2e-iscsi.sh`: a thin volume behind CHAP only (refused without CHAP and with a wrong secret), one for a named initiator with CHAP, 64 MB through and back, a reboot | all pass, identical |
+| 2026-12-19 | Debian 12 | `dev/lab/e2e-ups.sh`: NUT with the dummy-ups driver; on mains, on battery at 60% (no shutdown), at 20% below the 30% chosen (upsmon shut the VM down by itself), restart, UPS off | all pass, identical |
+| 2026-12-19 | Ubuntu 24.04 → Ubuntu 26.04 | `dev/lab/e2e-remote.sh`: ZFS replication over SSH (full and incremental), restic to an SFTP repository and a restore, rclone sync to an SFTP account; the target made by its admin | all pass, source identical |
+| 2026-12-19 | Debian 12 with a Samba AD DC on Debian 13 | `dev/lab/e2e-directory.sh ad`: join, trust, domain users, a domain user signs in through winbind and writes to an SMB share from another machine, leave | all pass, identical (after the fixes below) |
+| 2026-12-19 | Debian 12 with OpenLDAP (TLS) on Ubuntu 26.04 | `dev/lab/e2e-directory.sh ldap`: user and group through SSSD over ldaps, local accounts first, directory off | all pass, identical (after the fixes below) |
+| 2026-12-19 | Arch | `packaging/aur` built with makepkg, installed, `haznedar install`, HTTPS answers, `haznedar uninstall`, `pacman -R` | identical |
+| 2026-12-19 | Ubuntu 22.04 (ZFS mirror), AlmaLinux 8 (mdraid XFS), CentOS Stream 9 (mdraid XFS), openSUSE Leap 16 (Btrfs) | e2e-install and e2e-features with the release binary; on AlmaLinux 8 backup, cloud sync and DLNA must be refused (not in EPEL 8) and SFTP first refused, then used after the admin added the `Include` line | all pass, identical after uninstall (after the fixes below) |
+| 2026-12-19 | Debian 11 | install attempt | not supported: LTS ended 2026-08-31 ([debian.org](https://www.debian.org/News/2026/20260831)); `bullseye-security` returned 404 for files its index listed |
 
 e2e-install checks: install answers on :8421; web interface and CSP header served; API refuses
 without sign-in, with a wrong password and for non-admins; PAM sign-in of a real account in
@@ -222,6 +231,51 @@ intact on the pool.
   disabled; both came from Debian (unattended-upgrades, and apt-listchanges turning off its own
   initialisation timer), not from Haznedar.
 - Phones: wide tables made pages wider than the screen; they now scroll inside their panel.
+- Found by the 2026-12-19 VM runs:
+  - Single-disk pools were never created: the file system step got the RAID array's device,
+    which a single disk does not have, and mkfs ran without one.
+  - An uninstall that could not undo one change still undid Haznedar's own installation (the
+    oldest change), leaving the system without the program that could finish the job. Haznedar
+    itself is now undone only when everything else was.
+  - Debian's realmd asks PackageKit whether libnss-winbind and libpam-winbind are installed; a
+    server without PackageKit could not join a domain at all. Haznedar writes the files to check
+    into /etc/realmd.conf when the admin has none.
+  - A failed join left "realm leave" in the ledger, which failed because there was nothing to
+    leave: it now leaves only a realm the server is in.
+  - SSSD on Debian (libldap with GnuTLS, no /etc/ldap/ldap.conf) trusted no certificates, so
+    ldaps:// failed although the admin's CA was in the system trust: sssd.conf names the
+    system's CA bundle.
+  - sss was put before files in nsswitch.conf; it now comes after the existing sources.
+  - Ubuntu's virtual kernel has no quota_v2: `tune2fs -O quota` worked and the next mount of
+    the pool failed. ext4 quotas are now refused there, changing nothing, with the package to
+    install.
+  - udev had not probed a file system on a disk plugged in after boot, so it was not offered
+    for adoption: such disks are probed with `blkid -p`.
+  - A volume open to any initiator with the CHAP secret has no ACLs, and targetcli shows no
+    session for it: the kernel's dynamic_sessions in configfs are read too.
+- Found on older releases (2026-12-19):
+  - util-linux 2.32 (RHEL 8 family) has no PATH or PTTYPE column in lsblk, so no disk was
+    listed: a third lsblk attempt with the old columns, and blkid for the partition table.
+  - EPEL 8 packages neither restic, rclone nor minidlna: backup and sync tasks and DLNA are
+    refused when saved there, with that reason, instead of failing when they run.
+  - OpenZFS's kABI kmod packages need kernel symbols that CentOS Stream's newer kernels do not
+    keep: ZFS is built with DKMS there.
+  - Leap 16's targetcli needs python3-curses, which it does not pull in.
+  - fontconfig (pulled in by minidlna) writes /usr/local/share/fonts/.uuid; /usr/local is now
+    watched as /etc is, and what package scripts wrote there is undone.
+  - openSUSE's nss-mdns copies /etc/nsswitch.conf to /etc/nsswitch.confbak when it is removed;
+    when the install created nsswitch.conf, that copy goes too.
+  - The S3 gateway read its certificate through LoadCredential=, which systemd 239 (RHEL 8
+    family) does not know (it came in 247), so the gateway did not start there. The unit now
+    copies the certificate into the service's runtime directory as it starts.
+  - OpenSSH 8.0 (RHEL 8 family) does not include /etc/ssh/sshd_config.d: SFTP is refused with the
+    line the admin has to add. Haznedar does not add it: sshd keeps the first value it reads, so
+    an Include at the top would put Haznedar's settings before the admin's own, which is the
+    admin's call to make.
+- Lab: NUT's dummy-ups applies `ignorelb` when the status line is read, with the charge it has
+  at that moment, so the test writes the charge first. Cloud images allow no SSH passwords,
+  so the SFTP target's admin allows one for its account. A Samba DC has to install its packages
+  before it takes over DNS from systemd-resolved.
 
 ## Decisions
 

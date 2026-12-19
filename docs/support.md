@@ -14,12 +14,15 @@ directories must be identical. The dates and results are in [PROGRESS.md](../PRO
 | System | Version | Architecture | Pool recommended to new users | Notes |
 |---|---|---|---|---|
 | Debian | 12, 13 | amd64 | Btrfs | ZFS selectable: compiled with DKMS (contrib) — see below |
-| Ubuntu | 24.04 LTS, 26.04 LTS | amd64 | ZFS | ZFS module ships with Ubuntu's kernels |
+| Ubuntu | 22.04 LTS, 24.04 LTS, 26.04 LTS | amd64 | ZFS | ZFS module ships with Ubuntu's kernels |
 | Fedora | 44 | amd64 | Btrfs | SELinux enforcing |
 | Rocky Linux | 10 | amd64 | ZFS | OpenZFS kABI kmod repository; SELinux enforcing |
 | AlmaLinux | 9 | amd64 | ZFS | OpenZFS kABI kmod repository; SELinux enforcing |
+| AlmaLinux | 8 | amd64 | ZFS | SELinux enforcing; restic, rclone and minidlna are not in EPEL 8, so backup, cloud sync and DLNA are refused with that reason; SFTP needs `Include /etc/ssh/sshd_config.d/*.conf` in `sshd_config` (OpenSSH 8.0), which Haznedar asks the admin to add |
+| CentOS Stream | 9 | amd64 | Linux RAID | ZFS selectable: built with DKMS, as the kABI kmod packages need kernel symbols Stream's newer kernels do not keep |
 | Arch Linux | rolling (2026-12) | amd64 | Btrfs | ZFS not available (AUR only) |
 | openSUSE Tumbleweed | rolling (2026-12) | amd64 | Btrfs | Minimal-VM image needs `kernel-default` for RAID (explained before anything changes) |
+| openSUSE Leap | 16.0 | amd64 | Btrfs | As Tumbleweed: the Minimal-VM image needs `kernel-default` (and `open-iscsi` to connect to iSCSI) |
 
 ## What decides support
 
@@ -34,15 +37,16 @@ directories must be identical. The dates and results are in [PROGRESS.md](../PRO
 
 ## Not yet tested (may work, not claimed)
 
-Debian 11, Ubuntu 22.04, RHEL/Rocky/Alma 8, Fedora 43, CentOS Stream 9/10, openSUSE Leap 15.6/16,
-Linux Mint, Proxmox VE (Debian-based; it manages storage itself, so Haznedar should only be used on
-disks Proxmox does not use). They are next on the test list; until a system passes, the installer
-does not refuse it, but it is not listed above.
+RHEL and Rocky 8 (AlmaLinux 8 passed; same packages), Fedora 43, CentOS Stream 10, openSUSE Leap
+15.6, Linux Mint, Proxmox VE (Debian-based; it manages storage itself, so Haznedar should only be
+used on disks Proxmox does not use). Until a system passes, the installer does not refuse it, but
+it is not listed above.
 
 ## Not supported, and why
 
 | System | Reason |
 |---|---|
+| Debian 11 | Its LTS support ended on 2026-08-31 ([announcement](https://www.debian.org/News/2026/20260831)); on our test VM, `bullseye-security` no longer served the files its index listed, so packages could not be installed reliably. |
 | Alpine Linux (and other musl systems) | The release binary needs glibc; Alpine does not use PAM by default, which Haznedar signs in with. A musl build with a non-PAM sign-in is planned. |
 | Immutable systems (Fedora Silverblue/CoreOS, openSUSE MicroOS, SteamOS, NixOS) | Packages cannot be installed and removed in place (rpm-ostree needs a reboot, Nix configures declaratively), so Haznedar cannot make and undo its changes the way it guarantees. |
 | Containers (Docker, LXC, Podman) | No access to block devices; Haznedar detects this and offers no pool types. |
@@ -58,7 +62,7 @@ does not refuse it, but it is not listed above.
 | Debian | DKMS (`zfs-dkms`, contrib): selectable, not recommended | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Ubuntu | ✓ (in the kernel) | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Fedora | DKMS (OpenZFS repository): selectable, not recommended; new Fedora kernels can be ahead of OpenZFS | ✓ | ✓ | ✓ | ✓ | ✓ |
-| RHEL family | ✓ (OpenZFS kmod) | — (RHEL has no Btrfs) | ✓ | ✓ | ✓ | ✓ |
+| RHEL family | ✓ (OpenZFS kmod; CentOS Stream: DKMS, selectable, not recommended) | — (RHEL has no Btrfs) | ✓ | ✓ | ✓ | ✓ |
 | Arch | — (AUR only, Haznedar does not build from the AUR) | ✓ | ✓ | ✓ | ✓ | ✓ |
 | openSUSE | — (only in an unofficial repository without signed modules) | ✓ | ✓ | ✓ | ✓ | ✓ |
 
@@ -84,7 +88,10 @@ something the distribution does not ship, Haznedar says so before changing anyth
 | Ubuntu 24.04, 26.04 | ✓ tested | ✓ (`wsdd-server`) | ✓ tested |
 | Debian 12 | ✓ tested | ✓ (`wsdd`) | ✓ tested |
 | Debian 13 | not yet run | — not packaged ([tracker](https://tracker.debian.org/pkg/wsdd)); Windows finds the server by name or address | not yet run |
-| AlmaLinux 9 / RHEL family | ✓ tested (restic, rclone and minidlna come from EPEL, which Haznedar enables and removes again) | — not packaged | ✓ tested |
+| AlmaLinux 9, CentOS Stream 9 / RHEL family | ✓ tested (restic, rclone and minidlna come from EPEL, which Haznedar enables and removes again) | — not packaged | ✓ tested |
+| AlmaLinux 8 | ✓ tested except backup and cloud sync: restic and rclone are not in EPEL 8, so those tasks are refused when saved, with that reason; SFTP after the admin adds the `Include` line (OpenSSH 8.0) | — not packaged | — not in EPEL 8 (refused with the reason) |
+| Ubuntu 22.04 | ✓ tested | ✓ (`wsdd`) | ✓ tested |
+| openSUSE Leap 16 | ✓ tested (with `kernel-default` and `open-iscsi`, as above) | ✓ | ✓ tested |
 | openSUSE Tumbleweed | ✓ tested; iSCSI volumes need the full `kernel-default` (the minimal `kernel-default-base` lacks `target_core_file` and `target_core_iblock`) | ✓ | ✓ tested |
 | Fedora 44 | ✓ tested | ✓ | ✓ tested |
 | Rocky Linux 10 | ✓ tested (restic, rclone from EPEL) | — not packaged | not yet run |

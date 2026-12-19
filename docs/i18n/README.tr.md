@@ -47,12 +47,13 @@ paketleri, sistemin kendi paket yöneticisiyle kurar. Dokunduğu her dosyayı, p
 ayarı kaydeder. `haznedar uninstall` hepsini geri alır; havuzlarınız ve dosyalarınız yerinde
 kalır.
 
-> **Durum: 0.2, erken aşama.** [docs/features.md](../features.md) dosyasında "bitti" olarak
+> **Durum: 0.3, beta.** [docs/features.md](../features.md) dosyasında "bitti" olarak
 > listelenen her özellik, gerçek sanal makinelerdeki uçtan uca testlerimizi geçiyor: kurulum
-> ve özellik testleri dokuz sistemde. Kaldırmanın ardından sistem önceki
-> hâliyle birebir aynı: paketler, `/etc` altındaki her dosya (hash ile), birimler, servisler,
-> bağlamalar, güvenlik duvarı, hesaplar. Henüz pek çok gerçek NAS cihazında çalışmadı. Önce boş
-> bir makinede ya da sanal makinede deneyin, neyin bozulduğunu
+> ve özellik testleri on üç sistemde ([docs/support.md](../support.md)). Kaldırmanın ardından
+> sistem önceki hâliyle birebir aynı: paketler, `/etc` ve `/usr/local` altındaki her dosya
+> (hash ile), birimler, servisler, bağlamalar, güvenlik duvarı, hesaplar. Henüz pek çok gerçek
+> NAS cihazında çalışmadı ve güvenliğini proje dışından kimse incelemedi. Önce boş bir makinede
+> ya da sanal makinede deneyin, neyin bozulduğunu
 > [#5](https://github.com/onurbaydas/haznedar/issues/5)'te bize anlatın.
 
 ## 30 saniyede deneyin

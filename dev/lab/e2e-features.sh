@@ -167,7 +167,14 @@ curl -skf --ssl-reqd -u "alice:$PW" "ftp://$IP/data/docs/" | grep -q dav.txt && 
 curl -sk -u "alice:$PW" "ftp://$IP/data/docs/" >/dev/null 2>&1 && fail "plain FTP accepted" || pass "plain FTP refused"
 
 step "SFTP"
-H "haznedar service-set sftp '{\"enabled\":true,\"settings\":{\"users\":[\"alice\"]}}'" >/dev/null || fail "sftp on"
+SFTP_ON="haznedar service-set sftp '{\"enabled\":true,\"settings\":{\"users\":[\"alice\"]}}'"
+if ! H 'grep -qiE "^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config.d/" /etc/ssh/sshd_config'; then
+	# OpenSSH before 8.2 (RHEL 8 family): Haznedar does not edit sshd_config itself; it says
+	# what the admin has to add. The admin does, and takes it out again after the uninstall.
+	OUT=$(H "$SFTP_ON" 2>&1) && fail "sftp on without the Include" || { echo "$OUT" | grep -q "does not include" && pass "SFTP refused with the reason" || fail "sftp: $OUT"; }
+	H 'cp -a /etc/ssh/sshd_config /root/sshd_config.orig && sed -i "1i Include /etc/ssh/sshd_config.d/*.conf" /etc/ssh/sshd_config && { test -d /etc/ssh/sshd_config.d || { mkdir /etc/ssh/sshd_config.d && touch /root/sshd_config.d.made; }; } && systemctl reload sshd'
+fi
+H "$SFTP_ON" >/dev/null || fail "sftp on"
 H 'sshd -T -C user=alice,host=x,addr=127.0.0.1 | grep -qi "^forcecommand internal-sftp"' && pass "alice: SFTP only" || fail "no ForceCommand for alice"
 H 'sshd -T -C user=root,host=x,addr=127.0.0.1 | grep -qi "^forcecommand internal"' && fail "root affected" || pass "root not affected"
 ASK=$(mktemp); printf '#!/bin/sh\necho %s\n' "$PW" >"$ASK"; chmod +x "$ASK"
@@ -226,7 +233,8 @@ else
 fi
 
 step "settings export and audit log"
-H 'haznedar config-export' | js "len(d['shares']), len(d['tasks']), d['secrets']" | grep -q "^2 $TASKS False" && pass "settings exported without secrets" || fail "export"
+[ -n "${NO_RESTIC_RCLONE:-}" ] && TASKS=$((TASKS - 2)) # neither the backup nor the sync task exists
+H 'haznedar config-export' | js "len(d['shares']), len(d.get('tasks') or []), d['secrets']" | grep -q "^2 $TASKS False" && pass "settings exported without secrets" || fail "export"
 H 'haznedar config-export' | grep -q 'Backup-Passw0rd' && fail "password in an export without secrets" || pass "no passwords in the export"
 H 'haznedar audit' | grep -q 'PUT /api/v1/services/webdav' && pass "changes in the audit log" || fail "audit log"
 
@@ -241,5 +249,6 @@ H 'haznedar share-delete docs --delete-data; haznedar share-delete objects --del
 H 'haznedar pool-remove data --destroy' >/dev/null || fail "pool destroy"
 H 'haznedar user-delete alice' >/dev/null || true
 H 'haznedar uninstall --yes' >/dev/null || fail "uninstall"
+H 'if test -f /root/sshd_config.orig; then mv /root/sshd_config.orig /etc/ssh/sshd_config; test -f /root/sshd_config.d.made && rmdir /etc/ssh/sshd_config.d 2>/dev/null; rm -f /root/sshd_config.d.made; systemctl reload sshd; fi'
 H 'sh /root/snapshot.sh /root/after.txt'
 diff <(H cat /root/before.txt) <(H cat /root/after.txt) && pass "system identical to before install" || fail "system differs (diff above)"

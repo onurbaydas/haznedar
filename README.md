@@ -59,12 +59,13 @@ openSUSE you already run. It installs only what a feature needs, through the sys
 package manager, and writes down every file, package, service and setting it touches.
 `haznedar uninstall` takes all of it back. Your pools and files stay.
 
-> **Status: 0.2, early.** Every feature listed as done in [docs/features.md](docs/features.md)
+> **Status: 0.3, beta.** Every feature listed as done in [docs/features.md](docs/features.md)
 > passes our end-to-end tests on real VMs: the install and the feature test
-> on nine systems. An uninstall then leaves them
-> identical to before: packages, every file in `/etc` by hash, units, services, mounts,
-> firewall, accounts. It has not yet run on many real NAS boxes. Try it on a spare machine or
-> in a VM first, and tell us what breaks in [#5](https://github.com/onurbaydas/haznedar/issues/5).
+> on thirteen systems ([docs/support.md](docs/support.md)). An uninstall then leaves them
+> identical to before: packages, every file in `/etc` and `/usr/local` by hash, units,
+> services, mounts, firewall, accounts. It has not yet run on many real NAS boxes, and nobody
+> outside the project has reviewed its security. Try it on a spare machine or in a VM first,
+> and tell us what breaks in [#5](https://github.com/onurbaydas/haznedar/issues/5).
 
 > [!TIP]
 > **Like where this is going? Give it a ⭐.** Stars are how other people find a young project.
