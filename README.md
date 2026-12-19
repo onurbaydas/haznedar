@@ -123,7 +123,7 @@ Every action is a transaction: a step that fails rolls back everything before it
 <tr>
 <td valign="top">
 <h3>🔔 Knows when a disk is dying</h3>
-SMART health, scheduled self-tests and scrubs, alerts by e-mail, ntfy, Gotify, Slack, Discord or webhook, and Prometheus metrics (<a href="contrib/prometheus">alert rules</a> included).
+SMART health, scheduled self-tests and scrubs, alerts by e-mail, ntfy, Gotify, Telegram, Matrix, Pushover, Slack, Discord or webhook, and Prometheus metrics (<a href="contrib/prometheus">alert rules</a> included).
 <br><br><img src="docs/assets/screenshots/monitoring.png" alt="Monitoring">
 </td>
 <td valign="top">
@@ -243,9 +243,7 @@ against the same pretend NAS as the online demo. `go test ./...` runs anywhere.
 | ⏱️ | Pick one | What you touch |
 |---|---|---|
 | **As long as you like** | Translate the interface (a partial one helps too): [German](https://github.com/onurbaydas/haznedar/issues/6) · [Spanish](https://github.com/onurbaydas/haznedar/issues/7) · [French](https://github.com/onurbaydas/haznedar/issues/8) · [Russian](https://github.com/onurbaydas/haznedar/issues/9) · [Portuguese](https://github.com/onurbaydas/haznedar/issues/10) | one file of strings |
-| **An evening** | An alert channel: [Telegram](https://github.com/onurbaydas/haznedar/issues/11) · [Matrix](https://github.com/onurbaydas/haznedar/issues/12) · [Pushover](https://github.com/onurbaydas/haznedar/issues/13) | Go, one function and a test |
-| **An evening** | Tests: [users](https://github.com/onurbaydas/haznedar/issues/14) · [jobs](https://github.com/onurbaydas/haznedar/issues/15) · [sysrun](https://github.com/onurbaydas/haznedar/issues/16) | Go tests |
-| **An evening** | [A man page](https://github.com/onurbaydas/haznedar/issues/31) · [shell completion](https://github.com/onurbaydas/haznedar/issues/32) · [an AUR package](https://github.com/onurbaydas/haznedar/issues/30) | docs, Go, packaging |
+| **An evening** | [A man page](https://github.com/onurbaydas/haznedar/issues/31) · [an AUR package](https://github.com/onurbaydas/haznedar/issues/30) | docs, Go, packaging |
 | **A weekend** | Run what is written but not yet tested: [pool changes](https://github.com/onurbaydas/haznedar/issues/21) · [adopt and ext4 quotas](https://github.com/onurbaydas/haznedar/issues/22) · [remote backups](https://github.com/onurbaydas/haznedar/issues/23) · [iSCSI on LVM, CHAP](https://github.com/onurbaydas/haznedar/issues/24) | the `dev/lab` scripts |
 
 Not a coder? That helps just as much:

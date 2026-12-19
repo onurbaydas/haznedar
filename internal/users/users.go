@@ -38,6 +38,12 @@ type Group struct {
 	Managed bool     `json:"managed"`
 }
 
+// The account databases; tests point them elsewhere.
+var (
+	passwdPath = "/etc/passwd"
+	groupPath  = "/etc/group"
+)
+
 var nameRE = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
 // ValidName checks a user or group name (the portable subset of what useradd accepts).
@@ -85,7 +91,7 @@ func List(ctx context.Context, r sysrun.Runner, managed map[string]bool) ([]User
 	}
 	memberOf := map[string][]string{}
 	var groups []Group
-	for _, g := range readDB("/etc/group") {
+	for _, g := range readDB(groupPath) {
 		if len(g) < 4 {
 			continue
 		}
@@ -102,7 +108,7 @@ func List(ctx context.Context, r sysrun.Runner, managed map[string]bool) ([]User
 		}
 	}
 	var users []User
-	for _, u := range readDB("/etc/passwd") {
+	for _, u := range readDB(passwdPath) {
 		if len(u) < 7 {
 			continue
 		}
@@ -121,7 +127,7 @@ func List(ctx context.Context, r sysrun.Runner, managed map[string]bool) ([]User
 
 // Exists reports whether a system user exists.
 func Exists(name string) bool {
-	for _, u := range readDB("/etc/passwd") {
+	for _, u := range readDB(passwdPath) {
 		if len(u) > 0 && u[0] == name {
 			return true
 		}
@@ -131,7 +137,7 @@ func Exists(name string) bool {
 
 // GroupExists reports whether a system group exists.
 func GroupExists(name string) bool {
-	for _, g := range readDB("/etc/group") {
+	for _, g := range readDB(groupPath) {
 		if len(g) > 0 && g[0] == name {
 			return true
 		}
