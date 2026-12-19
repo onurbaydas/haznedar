@@ -1,6 +1,6 @@
 pkgbase = haznedar-bin
 	pkgdesc = Storage manager and NAS for the Linux you already run (web UI, pools, shares, backups)
-	pkgver = 0.3.1
+	pkgver = 0.3.3
 	pkgrel = 1
 	url = https://github.com/onurbaydas/haznedar
 	install = haznedar.install
@@ -12,10 +12,10 @@ pkgbase = haznedar-bin
 	conflicts = haznedar
 	options = !debug
 	options = !strip
-	source = haznedar-0.3.1::https://github.com/onurbaydas/haznedar/releases/download/v0.3.1/haznedar-linux-amd64
-	source = haznedar-0.3.1.8::https://github.com/onurbaydas/haznedar/releases/download/v0.3.1/haznedar.8
-	source = LICENSE-0.3.1::https://raw.githubusercontent.com/onurbaydas/haznedar/v0.3.1/LICENSE
-	sha256sums = d5a52ef8995700418b5626a8339b5f2d7210c5b8df11ed9c3b1f24273f22647a
+	source = haznedar-0.3.3::https://github.com/onurbaydas/haznedar/releases/download/v0.3.3/haznedar-linux-amd64
+	source = haznedar-0.3.3.8::https://github.com/onurbaydas/haznedar/releases/download/v0.3.3/haznedar.8
+	source = LICENSE-0.3.3::https://raw.githubusercontent.com/onurbaydas/haznedar/v0.3.3/LICENSE
+	sha256sums = eb46cf6ae2a2d4cf2e3aa666c8bf0d595daa03aa477fef90695506305865d00c
 	sha256sums = 6b6c95d69bd24d1c69b757d9477967db780ec06bbb069840e60b140a02a69d20
 	sha256sums = 0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0
 

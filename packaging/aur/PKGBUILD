@@ -3,7 +3,7 @@
 # "sudo haznedar install" to set Haznedar up (recorded in its ledger), and
 # "sudo haznedar uninstall" before removing the package to undo it.
 pkgname=haznedar-bin
-pkgver=0.3.1
+pkgver=0.3.3
 pkgrel=1
 pkgdesc='Storage manager and NAS for the Linux you already run (web UI, pools, shares, backups)'
 arch=('x86_64')
@@ -20,7 +20,7 @@ source=("haznedar-$pkgver::$url/releases/download/v$pkgver/haznedar-linux-amd64"
         "haznedar-$pkgver.8::$url/releases/download/v$pkgver/haznedar.8"
         "LICENSE-$pkgver::https://raw.githubusercontent.com/onurbaydas/haznedar/v$pkgver/LICENSE")
 # From the release's SHA256SUMS; the LICENSE is the tag's file.
-sha256sums=('d5a52ef8995700418b5626a8339b5f2d7210c5b8df11ed9c3b1f24273f22647a'
+sha256sums=('eb46cf6ae2a2d4cf2e3aa666c8bf0d595daa03aa477fef90695506305865d00c'
             '6b6c95d69bd24d1c69b757d9477967db780ec06bbb069840e60b140a02a69d20'
             '0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0')
 
@@ -28,7 +28,7 @@ package() {
   install -Dm755 "haznedar-$pkgver" "$pkgdir/usr/bin/haznedar"
   install -Dm644 "haznedar-$pkgver.8" "$pkgdir/usr/share/man/man8/haznedar.8"
   install -Dm644 "LICENSE-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  # Completion scripts (printed by the program from 0.3.1 on).
+  # Completion scripts (printed by the program from 0.3.3 on).
   if "$pkgdir/usr/bin/haznedar" completion bash > completion.bash 2>/dev/null; then
     install -Dm644 completion.bash "$pkgdir/usr/share/bash-completion/completions/haznedar"
     "$pkgdir/usr/bin/haznedar" completion zsh | install -Dm644 /dev/stdin "$pkgdir/usr/share/zsh/site-functions/_haznedar"
