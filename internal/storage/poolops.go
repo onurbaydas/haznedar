@@ -51,6 +51,16 @@ func CheckChange(p Pool, st PoolStatus, c DiskChange, raidzExpansion bool) (stri
 		}
 		return Member{}, false
 	}
+	if c.Member != "" {
+		for old := range p.Replacing {
+			if old == c.Member || filepath.Base(old) == filepath.Base(c.Member) {
+				return "", fmt.Errorf("disk %s is being replaced already; wait until the copy is done", filepath.Base(c.Member))
+			}
+		}
+	}
+	if (p.Type == TypeMD || p.Type == TypeBtrfs) && st.Activity != "" && c.Action != ChangeSpare {
+		return "", fmt.Errorf("pool %s is busy (%s); change its disks when that is done", p.Name, st.Activity)
+	}
 	needDisks := func(min, max int) error {
 		if n < min || (max > 0 && n > max) {
 			if min == max {
@@ -414,6 +424,9 @@ func ChangePlan(p Pool, st PoolStatus, c DiskChange, out *Pool) engine.Plan {
 					if err := run(ctx, tx, "mdadm", md, "--add", d); err != nil {
 						return err
 					}
+					if err := tx.OnFailure("take "+d+" out of the array again", []string{"mdadm", md, "--remove", d}); err != nil {
+						return err
+					}
 				}
 				total := mdRaidDevices(ctx, tx, md) + len(devs)
 				if err := run(ctx, tx, "mdadm", "--grow", md, "--raid-devices="+strconv.Itoa(total)); err != nil {
@@ -432,13 +445,17 @@ func ChangePlan(p Pool, st PoolStatus, c DiskChange, out *Pool) engine.Plan {
 				if err := run(ctx, tx, "mdadm", md, "--add-spare", devs[0]); err != nil {
 					return err
 				}
+				// Should the replacement not start, the new disk does not stay behind as a spare.
+				if err := tx.OnFailure("take "+devs[0]+" out of the array again", []string{"mdadm", md, "--remove", devs[0]}); err != nil {
+					return err
+				}
 				state := memberState(st, member)
 				if member != "" && state == "online" {
 					// Hot replace: the old disk stays in the array until the new one holds a copy.
 					if err := run(ctx, tx, "mdadm", md, "--replace", member, "--with", devs[0]); err != nil {
 						return err
 					}
-					out.Replacing = map[string]string{member: devs[0]}
+					out.Replacing = withReplacing(p.Replacing, member, devs[0])
 					tx.Note("The old disk leaves the array by itself when the copy is complete.")
 				} else if member != "" {
 					_ = run(ctx, tx, "mdadm", md, "--fail", member)
@@ -488,7 +505,7 @@ func ChangePlan(p Pool, st PoolStatus, c DiskChange, out *Pool) engine.Plan {
 					return err
 				}
 				record()
-				out.Replacing = map[string]string{member: devs[0]}
+				out.Replacing = withReplacing(p.Replacing, member, devs[0])
 				tx.Note("The copy runs in the background; its progress shows on the Storage page.")
 			case ChangeRemove:
 				if err := run(ctx, tx, "btrfs", "device", "remove", member, mnt); err != nil {
@@ -530,6 +547,17 @@ func ChangePlan(p Pool, st PoolStatus, c DiskChange, out *Pool) engine.Plan {
 	return pl
 }
 
+// withReplacing adds one replacement to those still running: two disks can be replaced one
+// after the other before the first old disk has left (larger disks, one at a time).
+func withReplacing(cur map[string]string, old, repl string) map[string]string {
+	out := make(map[string]string, len(cur)+1)
+	for k, v := range cur {
+		out[k] = v
+	}
+	out[old] = repl
+	return out
+}
+
 func changeTitle(p Pool, c DiskChange) string {
 	switch c.Action {
 	case ChangeAdd:
@@ -545,6 +573,10 @@ func changeTitle(p Pool, c DiskChange) string {
 	case ChangeSpecial:
 		return "Add a special vdev to pool " + p.Name
 	case ChangeReplace:
+		if c.Member == "" {
+			// The failed disk is already gone from the system: the array rebuilds onto the new one.
+			return "Rebuild pool " + p.Name + " onto a new disk"
+		}
 		return "Replace disk " + filepath.Base(c.Member) + " in pool " + p.Name
 	case ChangeRemove:
 		return "Take disk " + filepath.Base(c.Member) + " out of pool " + p.Name
@@ -796,6 +828,16 @@ func GrowFS(ctx context.Context, r sysrun.Runner, p Pool, keyfile, pass string) 
 		return false, nil
 	}
 	run := func(argv ...string) error { _, err := sysrun.Run(ctx, r, argv...); return err }
+	// Whether it grew is measured, not assumed: resize2fs and btrfs resize succeed without
+	// changing anything when the file system already fills its device.
+	size := func() int64 {
+		out, err := sysrun.Run(ctx, r, "findmnt", "-bno", "SIZE", p.Mountpoint)
+		if err != nil {
+			return 0
+		}
+		return atoi64(out)
+	}
+	before := size()
 	if p.Type == TypeBtrfs {
 		// Every device to its full size (a larger replacement disk).
 		out, err := sysrun.Run(ctx, r, "btrfs", "filesystem", "show", "--raw", p.Mountpoint)
@@ -808,7 +850,13 @@ func GrowFS(ctx context.Context, r sysrun.Runner, p Pool, keyfile, pass string) 
 				_ = run("btrfs", "filesystem", "resize", f[1]+":max", p.Mountpoint)
 			}
 		}
-		return true, nil
+		return size() > before, nil
+	}
+	if p.Type == TypeMD {
+		// Members replaced by larger disks: the array itself takes the new size first.
+		if err := growMDArray(ctx, r, MDNode(p)); err != nil {
+			return false, err
+		}
 	}
 	dev := p.Device
 	if len(p.Mappers) == 1 {
@@ -844,13 +892,68 @@ func GrowFS(ctx context.Context, r sysrun.Runner, p Pool, keyfile, pass string) 
 	}
 	switch p.FS {
 	case "ext4":
-		return true, run("resize2fs", dev)
+		err = run("resize2fs", dev)
 	case "xfs":
-		return true, run("xfs_growfs", p.Mountpoint)
+		err = run("xfs_growfs", p.Mountpoint)
 	case "btrfs":
-		return true, run("btrfs", "filesystem", "resize", "max", p.Mountpoint)
+		err = run("btrfs", "filesystem", "resize", "max", p.Mountpoint)
+	default:
+		return false, nil
 	}
-	return false, nil
+	return err == nil && size() > before, err
+}
+
+// growMDArray lets an array use all of its members once every member has at least 64 MB more
+// than the array uses (each was replaced by a larger disk). Only a healthy array is grown: a
+// failed member that is still listed keeps the old size, and a rebuild must finish first.
+func growMDArray(ctx context.Context, r sysrun.Runner, md string) error {
+	det, err := sysrun.Run(ctx, r, "mdadm", "--detail", md)
+	if err != nil {
+		return nil // not assembled: nothing to grow now
+	}
+	var used int64 // KiB
+	var members []string
+	for _, l := range strings.Split(det, "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(l), " : ")
+		if ok {
+			switch strings.TrimSpace(k) {
+			case "Used Dev Size":
+				used = atoi64(strings.Fields(v)[0])
+			case "Failed Devices":
+				if strings.TrimSpace(v) != "0" {
+					return nil
+				}
+			case "State":
+				if strings.Contains(v, "degraded") || strings.Contains(v, "resyncing") || strings.Contains(v, "recovering") || strings.Contains(v, "reshaping") {
+					return nil
+				}
+			}
+			continue
+		}
+		if f := strings.Fields(l); len(f) >= 2 && strings.Contains(l, "active sync") && strings.HasPrefix(f[len(f)-1], "/dev/") {
+			members = append(members, f[len(f)-1])
+		}
+	}
+	if used == 0 || len(members) == 0 {
+		return nil
+	}
+	for _, m := range members {
+		ex, err := sysrun.Run(ctx, r, "mdadm", "--examine", m)
+		if err != nil {
+			return nil
+		}
+		var avail int64 // KiB
+		for _, l := range strings.Split(ex, "\n") {
+			if k, v, ok := strings.Cut(strings.TrimSpace(l), " : "); ok && strings.TrimSpace(k) == "Avail Dev Size" {
+				avail = atoi64(strings.Fields(v)[0]) / 2 // sectors
+			}
+		}
+		if avail < used+64<<10 {
+			return nil
+		}
+	}
+	_, err = sysrun.Run(ctx, r, "mdadm", "--grow", md, "--size=max")
+	return err
 }
 
 func atoi64(s string) int64 {

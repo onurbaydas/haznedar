@@ -8,6 +8,10 @@
 #   dev/lab/lab.sh ip <name>
 #   dev/lab/lab.sh down <name>          # destroy the VM and its disks
 #   dev/lab/lab.sh list
+#   dev/lab/lab.sh pull <name> <vdX>         # take a disk out of the running VM (a failed disk)
+#   dev/lab/lab.sh plug <name> <vdX> [size]  # put a new, empty disk in (default 4G); prints its serial
+#   dev/lab/lab.sh grow <name> <vdX> <size>  # make a disk bigger while the VM runs (e.g. 6G)
+#   dev/lab/lab.sh tidy <name>               # remove the plugged disks, restart with the VM's own
 #
 # Needs: libvirt (qemu:///system, member of the libvirt group), a storage pool (LAB_POOL,
 # default "VMs"), the "default" NAT network, mkisofs or genisoimage, and cloud images in
@@ -128,7 +132,49 @@ cmd_down() {
 	for v in "hz-$name.qcow2" "hz-$name-vdb.qcow2" "hz-$name-vdc.qcow2" "hz-$name-vdd.qcow2" "hz-$name-seed.iso"; do
 		V vol-delete --pool "$POOL" "$v" >/dev/null 2>&1 || true
 	done
+	# Disks put in later with plug.
+	V vol-list "$POOL" | awk -v p="hz-$name-new-" 'index($1, p) == 1 {print $1}' | while read -r v; do
+		V vol-delete --pool "$POOL" "$v" >/dev/null 2>&1 || true
+	done
 	echo "hz-$name removed"
+}
+
+# A pulled disk is gone from the VM at once, as when a disk dies or is unplugged; its volume
+# stays, so the same test can be run again after "down".
+cmd_pull() {
+	V detach-disk "hz-$1" "$2" --live >/dev/null
+	echo "pulled $2 from hz-$1"
+}
+
+cmd_plug() {
+	local name=$1 dev=$2 size=${3:-4G} vol serial
+	serial="HZN$(date +%s | tail -c 9)$dev" # at most 20 characters for virtio
+	vol="hz-$name-new-$dev-$serial.qcow2"
+	V vol-create-as "$POOL" "$vol" "$size" --format qcow2 >/dev/null
+	V attach-disk "hz-$name" "$(V vol-path --pool "$POOL" "$vol")" "$dev" --driver qemu --subdriver qcow2 \
+		--targetbus virtio --serial "$serial" --live >/dev/null
+	# The guest may give it another name than dev: find it as /dev/disk/by-id/virtio-<serial>.
+	echo "$serial"
+}
+
+cmd_tidy() {
+	local name=$1 t src
+	V domblklist "hz-$name" | while read -r t src; do
+		case $src in *"hz-$name-new-"*) V detach-disk "hz-$name" "$t" --live >/dev/null 2>&1 || true ;; esac
+	done
+	V vol-list "$POOL" | awk -v p="hz-$name-new-" 'index($1, p) == 1 {print $1}' | while read -r v; do
+		V vol-delete --pool "$POOL" "$v" >/dev/null 2>&1 || true
+	done
+	# Power off and on: pulled disks are back, as in the VM's definition.
+	V destroy "hz-$name" >/dev/null 2>&1 || true
+	V start "hz-$name" >/dev/null
+	for _ in $(seq 1 100); do (cmd_ssh "$name" true) 2>/dev/null && break; sleep 3; done
+	echo "hz-$name back with its own disks"
+}
+
+cmd_grow() {
+	V blockresize "hz-$1" "$2" "$3" >/dev/null
+	echo "grew $2 of hz-$1 to $3"
 }
 
 case "${1:-}" in
@@ -138,5 +184,9 @@ put) shift; cmd_put "$@" ;;
 ip) ip_of "$2" ;;
 down) shift; cmd_down "$@" ;;
 list) V list --all | grep ' hz-' || true ;;
+pull) shift; cmd_pull "$@" ;;
+plug) shift; cmd_plug "$@" ;;
+grow) shift; cmd_grow "$@" ;;
+tidy) shift; cmd_tidy "$@" ;;
 *) sed -n '2,16p' "$0"; exit 1 ;;
 esac

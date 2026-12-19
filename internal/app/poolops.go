@@ -173,20 +173,41 @@ func (a *App) tidyPools(ctx context.Context, live []storage.PoolStatus) {
 			continue
 		}
 		changed := false
-		if p.Type == storage.TypeMD {
-			for _, m := range st.Members {
-				if m.State == "faulted" && p.Replacing != nil {
-					if _, ok := p.Replacing[m.Path]; ok || p.Replacing[byKernel[filepath.Base(m.Path)]] != "" {
-						if _, err := sysrun.Run(ctx, a.Host.Runner, "mdadm", storage.MDNode(p), "--remove", m.Path); err == nil {
-							a.Log.Info("replaced disk left the array", "pool", p.Name, "disk", m.Path)
-						}
+		removed := map[string]bool{} // members taken out of the array in this pass
+		if p.Type == storage.TypeMD && len(p.Replacing) > 0 {
+			// Each replacement on its own: the old disk goes once mdadm has marked it failed
+			// (the copy is complete); one whose old disk is no longer in the array is done.
+			left := map[string]string{}
+			for old, repl := range p.Replacing {
+				var m *storage.Member
+				for i := range st.Members {
+					if st.Members[i].Path == old || byKernel[filepath.Base(st.Members[i].Path)] == old || byKernel[filepath.Base(old)] == st.Members[i].Path {
+						m = &st.Members[i]
 					}
 				}
+				switch {
+				case m == nil:
+					// Gone from the array already.
+				case m.State == "faulted":
+					if _, err := sysrun.Run(ctx, a.Host.Runner, "mdadm", storage.MDNode(p), "--remove", m.Path); err == nil {
+						a.Log.Info("replaced disk left the array", "pool", p.Name, "disk", m.Path)
+						removed[m.Path] = true
+					} else {
+						left[old] = repl
+					}
+				default:
+					left[old] = repl // still copying
+				}
 			}
-			if st.Health == "online" {
-				p.Replacing = nil
+			if len(left) != len(p.Replacing) {
+				p.Replacing = left
+				if len(left) == 0 {
+					p.Replacing = nil
+				}
 				changed = true
 			}
+		}
+		if p.Type == storage.TypeMD {
 			if grew, err := a.GrowPool(ctx, p.Name, ""); err != nil {
 				a.Log.Warn("pool file system could not grow", "pool", p.Name, "error", err)
 			} else if grew {
@@ -200,6 +221,15 @@ func (a *App) tidyPools(ctx context.Context, live []storage.PoolStatus) {
 		}
 		// The disk list follows the live members (encrypted pools list the disks under their
 		// LUKS mappers, which the live view cannot see).
+		if len(removed) > 0 {
+			var keep []storage.Member
+			for _, m := range st.Members {
+				if !removed[m.Path] {
+					keep = append(keep, m)
+				}
+			}
+			st.Members = keep
+		}
 		if !p.Encrypted || p.Type == storage.TypeZFS {
 			var disks []string
 			for _, m := range st.Members {

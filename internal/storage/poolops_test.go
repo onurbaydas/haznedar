@@ -175,3 +175,26 @@ func TestWholeDisk(t *testing.T) {
 		t.Errorf("removeDisk: %v", l)
 	}
 }
+
+// A disk that is being replaced cannot be replaced again, and an array that is rebuilding takes
+// no other disk change until it is done (seen on Debian 12: the second replace left the new
+// disk behind as a spare).
+func TestCheckChangeRefusesOverlappingWork(t *testing.T) {
+	md := Pool{Name: "data", Type: TypeMD, Layout: "raid1", Replacing: map[string]string{"/dev/vdb": "/dev/disk/by-id/virtio-X"}}
+	st := PoolStatus{Pool: md, Health: "online", Members: []Member{{Path: "/dev/vdb", State: "online"}, {Path: "/dev/vdc", State: "online"}}}
+	if _, err := CheckChange(md, st, DiskChange{Action: ChangeReplace, Member: "/dev/vdb", Disks: []string{"vde"}}, false); err == nil || !strings.Contains(err.Error(), "being replaced") {
+		t.Fatalf("replacing a disk twice: %v", err)
+	}
+	md.Replacing = nil
+	st.Activity = "recovery 38%"
+	if _, err := CheckChange(md, st, DiskChange{Action: ChangeReplace, Member: "/dev/vdc", Disks: []string{"vde"}}, false); err == nil || !strings.Contains(err.Error(), "busy") {
+		t.Fatalf("a change during a rebuild: %v", err)
+	}
+	if _, err := CheckChange(md, st, DiskChange{Action: ChangeSpare, Disks: []string{"vde"}}, false); err != nil {
+		t.Fatalf("a spare during a rebuild is fine: %v", err)
+	}
+	st.Activity = ""
+	if _, err := CheckChange(md, st, DiskChange{Action: ChangeReplace, Member: "/dev/vdc", Disks: []string{"vde"}}, false); err != nil {
+		t.Fatalf("an ordinary replace: %v", err)
+	}
+}
